@@ -308,6 +308,7 @@ function renderMain() {
     for (const k of Object.keys(last)) delete last[k];
     $('#main').innerHTML = p ? skeleton(p) : placeholderMain(key);
     if (p) connectLog(p.id); else disconnectLog();
+    disconnectMock(); mockv.rows = [];
     cm.id = p ? p.id : null; cm.data = null; cm.replyTo = null; cm.lastHtml = ''; cm.anchor = null; clearFiles();
     if (p) { applyPanel(); watchWsBody(); renderComments(); loadComments(); }
     disconnectAgentLog(); ag.state = null; ag.lastHtml = ''; ag.open = false;
@@ -344,6 +345,7 @@ function renderMain() {
 
   patch('#d-err', p.error ? `<div class="callout err">${esc(p.error)}</div>` : '');
   patch('#d-info', infoHtml(p));
+  renderLogTabs(p);
   applySections();
 }
 
@@ -359,9 +361,12 @@ function skeleton(p) {
         </div>
         <div id="d-err"></div>
         <div class="ws-log sec" data-sec="log">
-          <div class="log-tools sec-head">${secTitle('log', t('logTitle'))}<span class="live" id="log-live"><i></i>${t('live')}</span><span class="spacer"></span>
+          <div class="log-tools sec-head">${secTitle('log', t('logTitle'))}
+            <div class="seg cm-filter log-tabs" id="log-tabs" hidden><button type="button" data-logtab="log">${t('logTabProcess')}</button><button type="button" data-logtab="mock">${t('mockTab')}<span class="mock-count" id="mock-count"></span></button></div>
+            <span class="live" id="log-live"><i></i>${t('live')}</span><span class="spacer"></span>
             <button type="button" class="btn sm ghost" data-act="clear-log">${t('clearView')}</button></div>
           <pre class="log" id="log" data-id="${esc(p.id)}"></pre>
+          <div class="log mock-log" id="mock-log" hidden></div>
         </div>
       </div>
       <div class="col ws-right">
@@ -647,6 +652,78 @@ function connectLog(id) {
   };
 }
 
+// ---------- Log request mock API (SSE) ----------
+// Prototype static yang punya spec melayani mock di <basePath>/… (src/core/apimock.ts); daemon
+// mencatat setiap request. Tab "Mock API" di samping log proses menampilkannya.
+const mockv = { es: null, esFor: null, tab: readPref('prototyper:log-tab', 'log') === 'mock' ? 'mock' : 'log', rows: [] };
+function mockBase(p) {
+  const a = p?.manifest?.apiSpec;
+  if (!a || p.type !== 'static' || a.mock === false) return null;
+  return ((typeof a.mock === 'object' && a.mock.basePath) || '/__api').replace(/\/+$/, '');
+}
+function disconnectMock() { mockv.es?.close(); mockv.es = null; mockv.esFor = null; }
+function connectMock(id) {
+  disconnectMock();
+  const src = new EventSource(`/api/prototypes/${enc(id)}/mock/stream?tail=200`);
+  mockv.es = src; mockv.esFor = id;
+  src.onopen = () => { mockv.rows = []; renderMockLog(); };
+  src.onmessage = (ev) => {
+    const e = JSON.parse(ev.data);
+    if (e.clear) mockv.rows = [];
+    else { mockv.rows.push(e); if (mockv.rows.length > 500) mockv.rows.splice(0, mockv.rows.length - 500); }
+    renderMockLog();
+  };
+}
+function setLogTab(tab) {
+  mockv.tab = tab;
+  writePref('prototyper:log-tab', tab);
+  renderLogTabs(byId(ui.selected));
+}
+/** Tampilkan tab Log | Mock API bila prototype punya mock; sambungkan aliran request mock. */
+function renderLogTabs(p) {
+  const base = mockBase(p);
+  const tabs = $('#log-tabs');
+  if (!tabs) return;
+  if (!base && mockv.tab === 'mock') mockv.tab = 'log';
+  tabs.hidden = !base;
+  for (const b of $$('#log-tabs button')) b.setAttribute('aria-pressed', String(b.dataset.logtab === mockv.tab));
+  if (base && mockv.esFor !== p.id) connectMock(p.id);
+  if (!base && mockv.es) { disconnectMock(); mockv.rows = []; }
+  const showMock = mockv.tab === 'mock';
+  $('#log').hidden = showMock;
+  $('#mock-log').hidden = !showMock;
+  $('#log-live').hidden = showMock;
+  renderMockLog();
+}
+function renderMockLog() {
+  const p = byId(ui.selected);
+  const base = mockBase(p);
+  const bad = mockv.rows.filter((e) => e.match !== 'ok').length;
+  const count = $('#mock-count');
+  if (count) {
+    count.textContent = mockv.rows.length ? String(mockv.rows.length) : '';
+    count.classList.toggle('warn', bad > 0);
+    count.title = bad ? t('mockGapsTitle', { n: bad }) : '';
+  }
+  const box = $('#mock-log');
+  if (!box || box.hidden || !base) return;
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  const note = (e) => e.match === 'no-route' ? t('mockNoRoute') : e.match === 'no-method' ? t('mockNoMethod') : e.match === 'no-spec' ? t('mockNoSpec')
+    : [e.operationId, e.example && e.example !== 'example' ? (e.example === 'schema' ? t('mockFromSchema') : `example=${e.example}`) : ''].filter(Boolean).join(' · ');
+  const rows = mockv.rows.map((e) => {
+    const d = new Date(e.ts);
+    const ts = Number.isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 8);
+    const cls = e.match !== 'ok' ? 'gap' : e.status >= 400 ? 'err' : '';
+    return `<div class="mrow ${cls}" title="${esc(e.route ?? '')}"><span class="ts">${ts}</span><b class="m">${esc(e.method)}</b><span class="st">${e.status}</span><span class="u">${esc(e.url)}</span><span class="n">${e.match !== 'ok' ? '⚠ ' : ''}${esc(note(e))}${e.warning ? ` — ⚠ ${esc(e.warning)}` : ''}</span><span class="ms">${e.ms} ms</span></div>`;
+  }).join('');
+  box.innerHTML = `<div class="mock-hint">${t('mockHint', { base: `<code>${esc(base)}/…</code>` })}</div>${rows || `<div class="mock-empty">${t('mockEmpty', { base: esc(base) })}</div>`}`;
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('#log-tabs button[data-logtab]');
+  if (b) setLogTab(b.dataset.logtab);
+});
+
 // ---------- Polling ----------
 let lastKey = '';
 async function refresh(force = false) {
@@ -812,7 +889,10 @@ document.addEventListener('click', (e) => {
     case 'copy':
       navigator.clipboard?.writeText(el.dataset.url).then(() => toast(t('copied')), () => toast(t('copyFailed'), true));
       return;
-    case 'clear-log': { const pre = $('#log'); if (pre) pre.textContent = ''; return; }
+    case 'clear-log': {
+      if (mockv.tab === 'mock') { mockv.rows = []; renderMockLog(); return; }
+      const pre = $('#log'); if (pre) pre.textContent = ''; return;
+    }
     case 'toggle-preview': return togglePreview();
     case 'reload-preview': previewNonce++; return render();
     case 'device': return setDevice(el.dataset.dev);

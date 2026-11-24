@@ -4,6 +4,7 @@ import { resolveHome } from './config.js';
 import { errorMessage } from './errors.js';
 import { defineMessages, getProcessLocale, type Locale } from './i18n.js';
 import type { Manifest } from './manifest.js';
+import { mockConfig } from './openapi.js';
 
 /**
  * Petunjuk untuk LLM agent di folder prototype. Prototyper memelihara satu bagian bertanda di
@@ -45,6 +46,9 @@ const s = defineMessages({
     specUseFollow: '- Ikuti spec itu untuk endpoint, nama field, tipe, dan nilai enum. Data contoh di halaman diambil dari `example`/`examples` di spec agar realistis dan konsisten. Jangan mengarang endpoint atau field yang tidak ada di spec.',
     specUseNoEdit: '- **Jangan mengedit file di `{dir}/`**: tertimpa saat sinkron.',
     specUseAdd: '- Tampilan butuh data atau endpoint yang belum ada di spec? Tambahkan di API Spec `{spec}` (foldernya: `prototyper info {spec} --json` → `path`), lalu `prototyper api sync {id}`. Bila tidak yakin bentuknya, tanyakan dulu ke pengguna.',
+    specUseClient: "- Ambil data lewat `{dir}/client.js` (dibuat dari spec saat sinkron): satu fungsi per endpoint menurut `operationId`, mis. `import { … } from './{dir}/client.js'`, beserta typedef JSDoc dari skema. Jangan menulis `fetch` sendiri ke endpoint spec.",
+    specMock: "- Di server prototype ini, **mock API** `{base}/…` menjawab setiap endpoint spec dengan contoh (`example`/`examples`) di spec, jadi halaman terasa hidup tanpa backend. Uji tampilan error/kosong/memuat dengan opsi `{ code: 404 }`, `{ example: '<nama>' }`, atau `{ delay: 800 }` (header `Prefer`). Riwayat request (termasuk endpoint yang tidak ada di spec): `prototyper api mock {id}`.",
+    specMockSource: '- Server prototype ini juga menjalankan **mock API** di `{base}/…` dari contoh di spec (prototype pemakai memanggilnya lewat `api/client.js`); periksa dengan `prototyper api mock {id}`.',
     specLocalIntro: 'Prototype ini punya spec API sendiri (OpenAPI) di `{file}`. Baca dulu sebelum menampilkan atau mengubah data.',
     specLocalFollow: '- Ikuti spec itu untuk endpoint, nama field, tipe, dan nilai enum; pakai `example`/`examples` di sana sebagai data contoh.',
     specLocalAdd: '- Butuh endpoint atau field baru? Tambahkan ke spec itu dulu, lalu pakai di halaman, agar spec dan tampilan tetap sejalan.',
@@ -98,6 +102,9 @@ const s = defineMessages({
     specUseFollow: '- Follow that spec for endpoints, field names, types, and enum values. Sample data on the pages comes from the `example`/`examples` in the spec so it stays realistic and consistent. Do not invent endpoints or fields that are not in the spec.',
     specUseNoEdit: '- **Do not edit files in `{dir}/`**: they are overwritten on sync.',
     specUseAdd: '- Does the UI need data or an endpoint that is not in the spec yet? Add it to the API Spec `{spec}` (its folder: `prototyper info {spec} --json` → `path`), then run `prototyper api sync {id}`. If unsure about its shape, ask the user first.',
+    specUseClient: "- Fetch data through `{dir}/client.js` (generated from the spec on sync): one function per endpoint named after its `operationId`, e.g. `import { … } from './{dir}/client.js'`, plus JSDoc typedefs from the schemas. Do not write your own `fetch` calls to spec endpoints.",
+    specMock: "- On this prototype server, the **mock API** `{base}/…` answers every spec endpoint with the examples (`example`/`examples`) in the spec, so the pages feel alive without a backend. Test error/empty/loading states with the options `{ code: 404 }`, `{ example: '<name>' }`, or `{ delay: 800 }` (`Prefer` header). Request history (including endpoints missing from the spec): `prototyper api mock {id}`.",
+    specMockSource: '- This prototype server also runs a **mock API** at `{base}/…` from the examples in the spec (prototypes using it call it through `api/client.js`); check it with `prototyper api mock {id}`.',
     specLocalIntro: 'This prototype has its own API spec (OpenAPI) in `{file}`. Read it before showing or changing data.',
     specLocalFollow: '- Follow that spec for endpoints, field names, types, and enum values; use its `example`/`examples` as sample data.',
     specLocalAdd: '- Need a new endpoint or field? Add it to that spec first, then use it on the pages, so the spec and the UI stay in line.',
@@ -230,6 +237,8 @@ function designSystemLines(m: Manifest, l: Locale): string[] {
 /** Aturan API Spec: untuk API Spec itu sendiri, prototype yang memakainya, atau spec sendiri. */
 function apiSpecLines(m: Manifest, l: Locale): string[] {
   const a = m.apiSpec;
+  // Mock hanya dilayani server static (lihat apimock.ts).
+  const mock = m.type === 'static' ? mockConfig(m) : null;
   if (a?.source) {
     const file = (a.file ?? 'openapi.yaml').replace(/\\/g, '/');
     return [
@@ -241,6 +250,7 @@ function apiSpecLines(m: Manifest, l: Locale): string[] {
       s.in(l, 'specSourceSchemas'),
       s.in(l, 'specSourceNoBreak'),
       s.in(l, 'specSourceSync', { id: m.id }),
+      ...(mock ? [s.in(l, 'specMockSource', { base: mock.basePath, id: m.id })] : []),
       '',
     ];
   }
@@ -252,6 +262,8 @@ function apiSpecLines(m: Manifest, l: Locale): string[] {
       s.in(l, 'specUseIntro', p),
       '',
       s.in(l, 'specUseFollow'),
+      s.in(l, 'specUseClient', p),
+      ...(mock ? [s.in(l, 'specMock', { base: mock.basePath, id: m.id })] : []),
       s.in(l, 'specUseNoEdit', p),
       s.in(l, 'specUseAdd', p),
       '',
@@ -264,6 +276,7 @@ function apiSpecLines(m: Manifest, l: Locale): string[] {
       s.in(l, 'specLocalIntro', { file: a.local.replace(/\\/g, '/') }),
       '',
       s.in(l, 'specLocalFollow'),
+      ...(mock ? [s.in(l, 'specMock', { base: mock.basePath, id: m.id })] : []),
       s.in(l, 'specLocalAdd'),
       '',
     ];

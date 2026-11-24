@@ -49,7 +49,7 @@ Urutan yang disarankan:
 
 1. Verifikasi yang tersisa di atas.
 2. **MCP server**.
-3. **#6 API Spec**: tahap A selesai; berikutnya tahap B (mock server).
+3. **#6 API Spec**: tahap A & B selesai (mock untuk mode command ditunda); berikutnya tahap C (kebutuhan prototype → spec).
 4. Lanjutan #3 dan #4 (daftar di bawah), sesuai kebutuhan.
 
 ### #1 Membuat prototype baru
@@ -116,14 +116,16 @@ Keputusan awal (bisa diubah sebelum tahap A dimulai):
 - [x] DESIGN.md §10i
 - [ ] Entri `web/whatsnew.json` (saat naik versi)
 
-#### Tahap B — Mock server (prototype terasa "hidup")
+#### Tahap B — Mock server (prototype terasa "hidup") — selesai untuk mode static
 
-- [ ] Prototype static yang memakai spec melayani `/__api/*` dari `example`/`examples` di spec (same origin, tanpa CORS); cocokkan path + method, pilih contoh lewat header `Prefer: example=<nama>` atau query `?__example=`
-- [ ] Status selain 200 untuk menguji tampilan error/kosong (`Prefer: code=404`)
-- [ ] Opsi manifest `apiSpec.mock` (default `true`, mis. `{ "basePath": "/__api", "delayMs": 0 }`)
-- [ ] Generate `api/client.js` (fungsi fetch per `operationId`, ke base path mock) + JSDoc typedef dari schema
-- [ ] Panel log request mock di Web UI (bersebelahan dengan log prototype)
-- [ ] Mode command (Vite): mock di port sendiri dari rentang prototype + petunjuk `server.proxy`; ditunda bila rumit
+- [x] Prototype static yang punya spec (API Spec, pemakai, atau spec sendiri) melayani `/__api/*` dari `example`/`examples` di spec (same origin, tanpa CORS); cocokkan path + method (path literal menang atas parameter; 404/405 bila tidak cocok), pilih contoh lewat header `Prefer: example=<nama>` atau query `?__example=`; tanpa contoh, isi dibuat dari schema
+- [x] Status selain 200 untuk menguji tampilan error/kosong (`Prefer: code=404` / `?__code=`), jeda (`delay=`)
+- [x] Opsi manifest `apiSpec.mock` (default aktif; `false`, atau `{ "basePath": "/__api", "delayMs": 0 }`)
+- [x] Generate `api/client.js` saat `api use`/`api sync` (fungsi fetch per `operationId`, ke base path mock, opsi `{ example, code, delay }`, `setBaseUrl`, `ApiError`) + JSDoc typedef dari schema; client yang berbeda = salinan `outdated`
+- [x] Log request mock (memori daemon): tab **Mock API** di samping log proses di Web UI (SSE), `prototyper api mock <id> [--clear]`, `GET /api/prototypes/:id/mock[/stream]`; request yang tidak cocok spec ditandai (dasar deteksi celah tahap C)
+- [x] Tombol **Coba** di halaman docs API Spec (kirim ke mock, pilih status/contoh) + pesan 404 mock menyebut id dan endpoint termirip
+- [x] Petunjuk agent: pemakai memakai `api/client.js`, cara menguji error/kosong/memuat lewat mock
+- [ ] Mode command (Vite): mock di port sendiri dari rentang prototype + petunjuk `server.proxy`; ditunda (client.js tetap dibuat, arahkan dengan `setBaseUrl`)
 
 #### Tahap C — Dua arah: kebutuhan prototype → spec
 

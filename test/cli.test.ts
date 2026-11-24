@@ -80,6 +80,8 @@ describe('CLI', () => {
     const show = cli(home, ['api', 'show', 'cli-kasir']);
     expect(show.json).toMatchObject({ role: 'use', apiSpec: 'cli-api', spec: { title: 'cli-api' } });
     expect(cli(home, ['api', 'sync', 'cli-api']).json).toMatchObject([{ id: 'cli-kasir', action: 'unchanged', error: null }]);
+    // Tanpa daemon: konfigurasi mock dari manifest, belum ada riwayat request.
+    expect(cli(home, ['api', 'mock', 'cli-kasir']).json).toMatchObject({ id: 'cli-kasir', enabled: true, basePath: '/__api', url: null, requests: [] });
     expect(cli(home, ['api', 'local', 'cli-kasir']).json).toMatchObject({ candidates: [], current: null }); // salinan api/ dilewati
     expect(cli(home, ['api', 'local', 'cli-kasir', 'api/openapi.yaml']).json).toMatchObject({ file: 'api/openapi.yaml', replaced: 'cli-api' });
     expect(cli(home, ['api', 'detach', 'cli-kasir']).json).toMatchObject({ local: 'api/openapi.yaml' });

@@ -299,6 +299,24 @@ pre { background: var(--surface); border: 1px solid var(--border); border-radius
 .error { border: 1px solid var(--delete); color: var(--delete); border-radius: 8px; padding: 1rem; white-space: pre-wrap; }
 .empty { padding: 1rem 0; }
 [hidden] { display: none !important; }
+/* Coba endpoint lewat mock Prototyper */
+.try { margin: .75rem 0 .25rem; }
+.try-btn { font: inherit; font-size: .85rem; padding: .3rem .75rem; border: 1px solid var(--m, var(--border)); border-radius: 8px; background: none; color: var(--m, var(--accent)); cursor: pointer; font-weight: 600; }
+.try-btn.on { background: color-mix(in oklab, var(--m, var(--accent)) 12%, transparent); }
+.try-form { margin-top: .6rem; padding: .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); display: grid; gap: .6rem; }
+.try-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .5rem .75rem; }
+.try-f { display: grid; gap: .2rem; font-size: .8rem; }
+.try-f > span { font-family: ui-monospace, monospace; }
+.try-form input, .try-form select, .try-form textarea { font: inherit; font-size: .85rem; padding: .35rem .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: inherit; min-width: 0; }
+.try-form textarea { font-family: ui-monospace, monospace; font-size: .8rem; resize: vertical; width: 100%; }
+.try-row { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; font-size: .85rem; }
+.try-row label { display: flex; gap: .4rem; align-items: center; }
+.try-send { font: inherit; font-size: .85rem; font-weight: 600; padding: .4rem 1rem; border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
+.try-send:disabled { opacity: .6; cursor: default; }
+.try-hint { font-size: .78rem; }
+.try-out { border-top: 1px solid var(--border); padding-top: .6rem; }
+.try-req { display: flex; flex-wrap: wrap; gap: .4rem .8rem; font-size: .8rem; word-break: break-all; }
+.try-res { margin: .4rem 0 .2rem; font-size: .85rem; }
 @media (max-width: 760px) {
   body { grid-template-columns: 1fr; }
   aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
@@ -317,12 +335,18 @@ const L = ID
       none: 'Belum ada endpoint. Tambahkan di openapi.yaml.', noServer: 'Spec tidak bisa dimuat. Buka halaman ini lewat Prototyper (prototyper start <id>).',
       name: 'Nama', in: 'Di', type: 'Tipe', desc: 'Keterangan', deprecated: 'usang', search: 'Cari endpoint: path, ringkasan, operationId, tag…',
       openAll: 'Buka semua', closeAll: 'Tutup semua', count: (n, all) => (n === all ? all + ' endpoint' : n + ' dari ' + all + ' endpoint'),
-      noMatch: 'Tidak ada endpoint yang cocok.', more: 'Selengkapnya', less: 'Ringkas', tags: 'Grup' }
+      noMatch: 'Tidak ada endpoint yang cocok.', more: 'Selengkapnya', less: 'Ringkas', tags: 'Grup',
+      try: 'Coba', send: 'Kirim', status: 'Status', statusDefault: 'bawaan (sukses)', exampleSel: 'Contoh', exampleDefault: 'bawaan',
+      sending: 'Mengirim…', bodyInvalid: 'Body bukan JSON yang valid.', failed: 'Gagal', noBody: '(tanpa isi)',
+      tryHint: (base) => 'Dikirim ke mock Prototyper di ' + base + '/…; tercatat di tab Mock API.' }
   : { params: 'Parameters', body: 'Request body', responses: 'Responses', example: 'Example', required: 'required', schemas: 'Schemas', other: 'Other',
       none: 'No endpoints yet. Add them to openapi.yaml.', noServer: 'The spec could not be loaded. Open this page through Prototyper (prototyper start <id>).',
       name: 'Name', in: 'In', type: 'Type', desc: 'Description', deprecated: 'deprecated', search: 'Search endpoints: path, summary, operationId, tag…',
       openAll: 'Expand all', closeAll: 'Collapse all', count: (n, all) => (n === all ? all + ' endpoints' : n + ' of ' + all + ' endpoints'),
-      noMatch: 'No matching endpoints.', more: 'Show more', less: 'Show less', tags: 'Groups' };
+      noMatch: 'No matching endpoints.', more: 'Show more', less: 'Show less', tags: 'Groups',
+      try: 'Try it', send: 'Send', status: 'Status', statusDefault: 'default (success)', exampleSel: 'Example', exampleDefault: 'default',
+      sending: 'Sending…', bodyInvalid: 'The body is not valid JSON.', failed: 'Failed', noBody: '(no body)',
+      tryHint: (base) => 'Sent to the Prototyper mock at ' + base + '/…; logged in the Mock API tab.' };
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
@@ -331,6 +355,10 @@ let md = (s) => '<p>' + esc(s).replace(/\\n/g, '<br>') + '</p>';
 try { md = (await import('/__prototyper/markdown.js')).renderMarkdown; } catch { /* Prototyper lama: teks biasa */ }
 const mdBlock = (s) => (s ? '<div class="md">' + md(s) + '</div>' : '');
 let spec = {};
+/** Mock API Prototyper di server ini ({ basePath, delayMs }); null = mati atau Prototyper lama (tanpa tombol Coba). */
+let MOCK = null;
+/** Semua operasi (indeks dipakai tombol Coba). */
+const ALL = [];
 
 /** Ikuti $ref lokal (#/components/...). */
 function deref(o) {
@@ -419,6 +447,7 @@ function opHtml(o) {
     '<summary><span class="m">' + method.toUpperCase() + '</span><code class="path">' + esc(path) + '</code><span class="sum">' + esc(op.summary ?? '') +
     (op.deprecated ? ' <span class="muted">(' + L.deprecated + ')</span>' : '') + '</span>' + (op.operationId ? '<code class="op-id">' + esc(op.operationId) + '</code>' : '') + '</summary>' +
     '<div class="op-body">' + mdBlock(op.description) +
+    (MOCK ? '<div class="try"><button type="button" class="try-btn" data-try="' + o.i + '">▶ ' + L.try + '</button><div class="try-box" hidden></div></div>' : '') +
     (paramRows ? '<h4>' + L.params + '</h4><table class="t"><tr><th>' + L.name + '</th><th>' + L.in + '</th><th>' + L.type + '</th><th>' + L.desc + '</th></tr>' + paramRows + '</table>' : '') +
     (body ? '<h4>' + L.body + (body.required ? ' <span class="req">*</span>' : '') + '</h4>' + mdBlock(body.description) + contentHtml(body.content) : '') +
     (responses ? '<h4>' + L.responses + '</h4>' + responses : '') +
@@ -435,7 +464,9 @@ function render() {
       if (!op) continue;
       const tag = op.tags?.[0] ?? L.other;
       if (!groups.has(tag)) groups.set(tag, { tag: { name: tag }, ops: [] });
-      groups.get(tag).ops.push({ path, method, op, shared: item.parameters, tag });
+      const o = { path, method, op, shared: item.parameters, tag };
+      o.i = ALL.push(o) - 1;
+      groups.get(tag).ops.push(o);
     }
   }
   const used = [...groups.values()].filter((g) => g.ops.length);
@@ -468,6 +499,107 @@ function openHash() {
   if (!el) return;
   for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
   el.scrollIntoView({ block: 'start' });
+}
+
+// ---------- Coba (mock Prototyper) ----------
+function sampleOf(p) {
+  const s = deref(p.schema);
+  const v = p.example ?? s.example ?? s.default ?? (Array.isArray(s.enum) ? s.enum[0] : undefined);
+  return v === undefined ? '' : String(v);
+}
+
+/** Form Coba untuk satu operasi: parameter path & query, body JSON (terisi contoh), status & contoh mock. */
+function tryForm(o) {
+  const { path, method, op, shared } = o;
+  const params = [...(shared ?? []), ...(op.parameters ?? [])].map(deref).filter((p) => p.in === 'path' || p.in === 'query');
+  for (const m of path.matchAll(/\\{([^}]+)\\}/g)) {
+    if (!params.some((p) => p.in === 'path' && p.name === m[1])) params.unshift({ name: m[1], in: 'path', required: true });
+  }
+  const fields = params.map((p) => '<label class="try-f"><span>' + esc(p.name) + (p.required ? ' <span class="req">*</span>' : '') +
+    ' <small class="muted">' + esc(p.in) + '</small></span><input name="' + esc(p.in + ':' + p.name) + '" value="' +
+    esc(p.in === 'path' ? sampleOf(p) || '1' : p.required ? sampleOf(p) : '') + '" placeholder="' + esc(sampleOf(p)) + '"' +
+    (p.in === 'path' || p.required ? ' required' : '') + ' autocomplete="off"></label>').join('');
+  const body = op.requestBody ? deref(op.requestBody) : null;
+  const media = body ? Object.values(body.content ?? {})[0] : null;
+  const ex = media ? exampleOf(media) : undefined;
+  const codes = Object.keys(op.responses ?? {}).filter((c) => /^\\d{3}$/.test(c));
+  const names = new Set();
+  for (const r of Object.values(op.responses ?? {})) {
+    for (const m of Object.values(deref(r).content ?? {})) for (const k of Object.keys(m?.examples ?? {})) names.add(k);
+  }
+  return '<form class="try-form" data-i="' + o.i + '">' + (fields ? '<div class="try-grid">' + fields + '</div>' : '') +
+    (body ? '<label class="try-f"><span>' + L.body + '</span><textarea name="body" rows="7" spellcheck="false">' +
+      esc(ex === undefined ? '' : JSON.stringify(ex, null, 2)) + '</textarea></label>' : '') +
+    '<div class="try-row"><label>' + L.status + ' <select name="code"><option value="">' + L.statusDefault + '</option>' +
+    codes.map((c) => '<option>' + esc(c) + '</option>').join('') + '</select></label>' +
+    (names.size ? '<label>' + L.exampleSel + ' <select name="example"><option value="">' + L.exampleDefault + '</option>' +
+      [...names].map((n) => '<option>' + esc(n) + '</option>').join('') + '</select></label>' : '') +
+    '<button type="submit" class="try-send">' + L.send + '</button><span class="muted try-hint">' + esc(L.tryHint(MOCK.basePath)) + '</span></div>' +
+    '<div class="try-out" hidden></div></form>';
+}
+
+function showTry(f, html) {
+  const out = f.querySelector('.try-out');
+  out.hidden = false;
+  out.innerHTML = html;
+}
+
+async function sendTry(f) {
+  const o = ALL[Number(f.dataset.i)];
+  const fd = new FormData(f);
+  let url = o.path;
+  const qs = new URLSearchParams();
+  for (const [k, v] of fd) {
+    const at = k.indexOf(':');
+    if (at < 0) continue;
+    const where = k.slice(0, at);
+    const name = k.slice(at + 1);
+    const val = String(v).trim();
+    if (where === 'path') url = url.split('{' + name + '}').join(val ? encodeURIComponent(val) : '{' + name + '}');
+    else if (where === 'query' && val) qs.append(name, val);
+  }
+  const headers = { Accept: 'application/json' };
+  const prefer = [];
+  if (fd.get('code')) prefer.push('code=' + fd.get('code'));
+  if (fd.get('example')) prefer.push('example=' + fd.get('example'));
+  if (prefer.length) headers.Prefer = prefer.join(', ');
+  let body;
+  const raw = String(fd.get('body') ?? '').trim();
+  if (raw) {
+    try {
+      JSON.parse(raw);
+    } catch {
+      return showTry(f, '<div class="error">' + esc(L.bodyInvalid) + '</div>');
+    }
+    body = raw;
+    headers['Content-Type'] = 'application/json';
+  }
+  const method = o.method.toUpperCase();
+  const full = MOCK.basePath + url + (qs.size ? '?' + qs : '');
+  const btn = f.querySelector('.try-send');
+  btn.disabled = true;
+  showTry(f, '<p class="muted">' + L.sending + '</p>');
+  const t0 = performance.now();
+  try {
+    const res = await fetch(full, { method, headers, body, cache: 'no-store' });
+    const text = await res.text();
+    const ms = Math.round(performance.now() - t0);
+    let pretty = text;
+    try {
+      pretty = JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      /* bukan JSON */
+    }
+    const exName = res.headers.get('x-prototyper-example');
+    const info = [res.headers.get('x-prototyper-operation'), exName && exName !== 'example' ? (exName === 'schema' ? 'schema' : 'example=' + decodeURIComponent(exName)) : ''].filter(Boolean).join(' · ');
+    showTry(f, '<div class="try-req"><code>' + esc(method + ' ' + full) + '</code>' + (headers.Prefer ? '<code class="muted">Prefer: ' + esc(headers.Prefer) + '</code>' : '') + '</div>' +
+      '<div class="try-res"><span class="code ' + (res.ok ? 'ok' : 'err') + '">' + res.status + '</span> <span class="muted">' + ms + ' ms' + (info ? ' · ' + esc(info) : '') + '</span></div>' +
+      (text ? '<pre>' + esc(pretty) + '</pre>' : '<p class="muted">' + L.noBody + '</p>'));
+  } catch (err) {
+    showTry(f, '<div class="error">' + esc(L.failed + ': ' + err.message) + '</div>');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function wire(total) {
@@ -505,12 +637,36 @@ function wire(total) {
     if (!bulk && d instanceof HTMLDetailsElement && d.open && d.classList.contains('op')) history.replaceState(null, '', '#' + d.id);
   }, true);
   addEventListener('hashchange', openHash);
+  // Coba: form dibuat saat pertama dibuka (halaman tetap ringan untuk spec besar).
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-try]');
+    if (!b) return;
+    const box = b.nextElementSibling;
+    if (!box.dataset.ready) {
+      box.innerHTML = tryForm(ALL[Number(b.dataset.try)]);
+      box.dataset.ready = '1';
+    }
+    box.hidden = !box.hidden;
+    b.classList.toggle('on', !box.hidden);
+  });
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest('form.try-form');
+    if (!f) return;
+    e.preventDefault();
+    sendTry(f);
+  });
   document.querySelector('#nav').addEventListener('click', (e) => {
     const a = e.target.closest('a[data-tag]');
     if (a) document.getElementById('tag-' + a.dataset.tag).open = true;
   });
 }
 
+try {
+  const info = await fetch('/__prototyper/api-mock.json', { cache: 'no-store' });
+  if (info.ok) MOCK = await info.json();
+} catch {
+  /* mock mati atau Prototyper lama: tanpa tombol Coba */
+}
 try {
   const res = await fetch('/__prototyper/api-spec.json', { cache: 'no-store' });
   const body = await res.json().catch(() => null);

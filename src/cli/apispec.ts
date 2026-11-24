@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import { describeAgentFiles } from '../core/agentfiles.js';
 import {
   apiSpecDir,
+  mockConfig,
   detachApiSpec,
   detectSpecCandidates,
   listApiSpecs,
@@ -14,7 +15,9 @@ import {
   type SpecCopyAction,
   type SpecCopyState,
 } from '../core/apispec.js';
+import type { MockEntry } from '../core/apimock.js';
 import type { Registry } from '../core/registry.js';
+import type { DaemonClient } from './client.js';
 import { printJson } from './output.js';
 import { defineMessages } from '../core/i18n.js';
 
@@ -22,6 +25,18 @@ interface Ctx {
   json: boolean;
   registry: Registry;
   config: { home: string };
+  client: DaemonClient;
+}
+
+/** Bentuk respons GET /api/prototypes/:id/mock. */
+interface MockView {
+  id: string;
+  enabled: boolean;
+  reason: 'no-spec' | 'disabled' | 'command' | null;
+  basePath: string | null;
+  delayMs: number | null;
+  url: string | null;
+  requests: MockEntry[];
 }
 
 type Act = (fn: (ctx: Ctx, args: Array<string | undefined>, cmd: Command) => Promise<void>) => (...raw: unknown[]) => Promise<void>;
@@ -46,6 +61,7 @@ const t = defineMessages({
       '  prototyper api show kasir-grosir                 # daftar endpoint yang berlaku untuk prototype',
       '  prototyper api sync kasir-api                    # sebarkan perubahan ke semua pemakai',
       '  prototyper api local kasir docs/openapi.yaml     # prototype punya spec sendiri: catat lokasinya',
+      '  prototyper api mock kasir-grosir                 # mock API: alamat & request terakhir',
     ].join('\n'),
     listDesc: 'daftar API Spec beserta prototype pemakainya',
     noneYet: 'Belum ada API Spec. Buat dengan: prototyper new <id> -t api-spec',
@@ -65,6 +81,24 @@ const t = defineMessages({
     useDesc: 'pasang API Spec ke prototype: salin file spec dan catat di prototyper.json',
     optDir: 'folder salinan di prototype (default api)',
     used: '✓ "{id}" memakai API Spec "{spec}" ({file}: {action})',
+    clientLine: '  Client: {file} (fungsi per endpoint, ke mock {base})',
+    mockDesc: 'mock API prototype: alamat, pengaturan, dan request terakhir (dari daemon)',
+    optTail: 'jumlah request terakhir (default 30)',
+    optClear: 'kosongkan riwayat request',
+    mockOff: 'Mock API "{id}" tidak aktif: {reason}',
+    reasonNoSpec: 'prototype tidak punya API Spec',
+    reasonDisabled: 'dimatikan di prototyper.json (apiSpec.mock: false)',
+    reasonCommand: 'mode command belum didukung (mock hanya di prototype static)',
+    mockAt: 'Mock API "{id}": {url}{delay}',
+    mockNotRunning: 'Mock API "{id}": {base}/… (prototype belum berjalan: prototyper start {id})',
+    mockDelay: ' (jeda {ms} ms)',
+    mockHint: 'Pilih respons: header Prefer: code=404, example=<nama>, delay=800 (atau query __code, __example, __delay).',
+    noRequests: 'Belum ada request.',
+    daemonOff: 'Daemon tidak berjalan; riwayat request belum ada.',
+    cleared: '✓ Riwayat request mock "{id}" dikosongkan.',
+    noRoute: 'tidak ada di spec',
+    noMethod: 'method tidak ada di spec',
+    noSpecFile: 'spec tidak terbaca',
     syncDesc: 'salin ulang file spec: id prototype = prototype itu, id API Spec = semua pemakainya, kosong = semua',
     noConsumers: 'Tidak ada prototype yang memakai API Spec ini.',
     statusDesc: 'status salinan API Spec di satu prototype',
@@ -113,6 +147,7 @@ const t = defineMessages({
       '  prototyper api show checkout                      # endpoints that apply to a prototype',
       '  prototyper api sync shop-api                      # push changes to all prototypes using it',
       '  prototyper api local shop docs/openapi.yaml       # prototype has its own spec: record its location',
+      '  prototyper api mock checkout                      # mock API: address & recent requests',
     ].join('\n'),
     listDesc: 'list API Specs and the prototypes using them',
     noneYet: 'No API Specs yet. Create one with: prototyper new <id> -t api-spec',
@@ -132,6 +167,24 @@ const t = defineMessages({
     useDesc: 'use an API Spec in a prototype: copy the spec file and record it in prototyper.json',
     optDir: 'folder for the copy in the prototype (default api)',
     used: '✓ "{id}" uses API Spec "{spec}" ({file}: {action})',
+    clientLine: '  Client: {file} (one function per endpoint, calling the mock at {base})',
+    mockDesc: 'prototype mock API: address, settings, and recent requests (from the daemon)',
+    optTail: 'number of recent requests (default 30)',
+    optClear: 'clear the request history',
+    mockOff: 'Mock API of "{id}" is off: {reason}',
+    reasonNoSpec: 'the prototype has no API Spec',
+    reasonDisabled: 'turned off in prototyper.json (apiSpec.mock: false)',
+    reasonCommand: 'command mode is not supported yet (the mock only runs for static prototypes)',
+    mockAt: 'Mock API of "{id}": {url}{delay}',
+    mockNotRunning: 'Mock API of "{id}": {base}/… (prototype not running: prototyper start {id})',
+    mockDelay: ' ({ms} ms delay)',
+    mockHint: 'Choose a response: header Prefer: code=404, example=<name>, delay=800 (or the query __code, __example, __delay).',
+    noRequests: 'No requests yet.',
+    daemonOff: 'The daemon is not running; there is no request history yet.',
+    cleared: '✓ Mock request history of "{id}" cleared.',
+    noRoute: 'not in the spec',
+    noMethod: 'method not in the spec',
+    noSpecFile: 'spec unreadable',
     syncDesc: 'copy the spec file again: prototype id = that prototype, API Spec id = all prototypes using it, empty = all',
     noConsumers: 'No prototypes use this API Spec.',
     statusDesc: 'status of the API Spec copy in one prototype',
@@ -239,6 +292,8 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
         const r = await useApiSpec(ctx.registry, id ?? '', specId ?? '', { home: ctx.config.home, ...(o.dir ? { dir: o.dir } : {}) });
         if (ctx.json) return printJson(r);
         console.log(t('used', { id: r.id, spec: r.apiSpec, file: r.file, action: copyLabel(r.action) }));
+        const m = (await ctx.registry.get(r.id))?.manifest;
+        if (r.client && m) console.log(t('clientLine', { file: r.client, base: mockConfig(m)?.basePath ?? '-' }));
         for (const line of describeAgentFiles(r.agentFiles)) console.log(t('agentInstructions', { line }));
       }),
     );
@@ -257,7 +312,7 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
             continue;
           }
           const changed = r.action === 'created' || r.action === 'updated';
-          console.log(`${changed ? '✓' : '·'} ${r.id} ← ${r.apiSpec}: ${r.file} ${copyLabel(r.action)}`);
+          console.log(`${changed ? '✓' : '·'} ${r.id} ← ${r.apiSpec}: ${r.file}${r.client ? ` + ${r.client}` : ''} ${copyLabel(r.action)}`);
         }
         if (results.some((r) => r.error)) process.exitCode = 1;
       }),
@@ -332,6 +387,58 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
         if (ctx.json) return printJson(r);
         const label = { created: t('docsCreated'), updated: t('docsUpdated'), unchanged: t('docsUnchanged'), skipped: t('docsSkipped') };
         for (const f of r.files) console.log(`${f.action === 'created' || f.action === 'updated' ? '✓' : '·'} ${f.file}: ${label[f.action]}`);
+      }),
+    );
+
+  api
+    .command('mock <id>')
+    .description(t('mockDesc'))
+    .option('-n, --tail <n>', t('optTail'), '30')
+    .option('--clear', t('optClear'))
+    .action(
+      act(async (ctx, [id], cmd) => {
+        const o = cmd.opts<{ tail: string; clear?: boolean }>();
+        const enc = encodeURIComponent(id ?? '');
+        if (o.clear) {
+          await ctx.client.ensure();
+          const r = await ctx.client.request<{ id: string }>('DELETE', `/api/prototypes/${enc}/mock/requests`);
+          if (ctx.json) return printJson(r);
+          console.log(t('cleared', { id: r.id }));
+          return;
+        }
+        const n = Math.max(0, Math.min(300, Number.parseInt(o.tail, 10) || 30));
+        let v: MockView;
+        if (await ctx.client.health()) {
+          v = await ctx.client.request<MockView>('GET', `/api/prototypes/${enc}/mock?tail=${n}`);
+        } else {
+          // Tanpa daemon: konfigurasi dari manifest, belum ada riwayat.
+          const p = await ctx.registry.require(id ?? '');
+          const cfg = p.manifest?.type === 'static' ? mockConfig(p.manifest) : null;
+          const reason = cfg ? null : !p.manifest?.apiSpec ? 'no-spec' : p.manifest.apiSpec.mock === false ? 'disabled' : 'command';
+          v = { id: p.id, enabled: !!cfg, reason, basePath: cfg?.basePath ?? null, delayMs: cfg?.delayMs ?? null, url: null, requests: [] };
+          if (!ctx.json && cfg) console.log(t('daemonOff'));
+        }
+        if (ctx.json) return printJson(v);
+        if (!v.enabled) {
+          const why = v.reason === 'no-spec' ? t('reasonNoSpec') : v.reason === 'disabled' ? t('reasonDisabled') : t('reasonCommand');
+          console.log(t('mockOff', { id: v.id, reason: why }));
+          return;
+        }
+        const delay = v.delayMs ? t('mockDelay', { ms: v.delayMs }) : '';
+        console.log(v.url ? t('mockAt', { id: v.id, url: `${v.url}/…`, delay }) : t('mockNotRunning', { id: v.id, base: v.basePath }));
+        console.log(t('mockHint'));
+        console.log('');
+        if (!v.requests.length) {
+          console.log(t('noRequests'));
+          return;
+        }
+        for (const e of v.requests) {
+          const d = new Date(e.ts);
+          const ts = Number.isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 8);
+          const note =
+            e.match === 'no-route' ? t('noRoute') : e.match === 'no-method' ? t('noMethod') : e.match === 'no-spec' ? t('noSpecFile') : [e.operationId, e.example && e.example !== 'example' ? `example=${e.example}` : null].filter(Boolean).join(' ');
+          console.log(`${ts} ${e.method.padEnd(6)} ${String(e.status).padEnd(3)} ${e.url}${note ? `  ${e.match === 'ok' ? '' : '⚠ '}${note}` : ''}${e.warning ? `  ⚠ ${e.warning}` : ''}`);
+        }
       }),
     );
 

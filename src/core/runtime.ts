@@ -3,13 +3,14 @@ import path from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Config } from './config.js';
-import { ownSpecFile, readMarkdownScript, readSpec, SPEC_JSON_PATH, SPEC_MARKDOWN_PATH } from './apispec.js';
+import { MockLog, registerMock } from './apimock.js';
+import { effectiveSpecFile, mockConfig, ownSpecFile, readMarkdownScript, readSpec, SPEC_JSON_PATH, SPEC_MARKDOWN_PATH } from './apispec.js';
 import { AppError, errorBody, errorMessage } from './errors.js';
 import { EMBED_PATH, injectEmbedTag, injectViewportMeta, payloadToString, readEmbedScript } from './embed.js';
 import { isDirectory } from './fsutil.js';
 import { LIVERELOAD_PATH, LiveReload } from './livereload.js';
 import { LogStore, type LogLine } from './logs.js';
-import type { CommandConfig, StaticConfig } from './manifest.js';
+import type { CommandConfig, Manifest } from './manifest.js';
 import { allocatePort, isPortFree, probeHosts, probePort } from './ports.js';
 import type { ResolvedPrototype } from './registry.js';
 import type { StateStore } from './state.js';
@@ -150,6 +151,7 @@ export async function killTree(child: ChildProcess, exited?: Promise<void>): Pro
 export class Runtime {
   private readonly runs = new Map<string, Run>();
   private readonly logStores = new Map<string, Promise<LogStore>>();
+  private readonly mockLogs = new Map<string, MockLog>();
   private readonly locks = new Map<string, Promise<unknown>>();
 
   constructor(
@@ -214,6 +216,16 @@ export class Runtime {
     return p;
   }
 
+  /** Riwayat request mock API (memori daemon; tetap ada lintas restart prototype). */
+  mockLog(id: string): MockLog {
+    let l = this.mockLogs.get(id);
+    if (!l) {
+      l = new MockLog();
+      this.mockLogs.set(id, l);
+    }
+    return l;
+  }
+
   start(p: ResolvedPrototype): Promise<RunInfo> {
     return this.exclusive(p.id, () => this.doStart(p));
   }
@@ -233,6 +245,7 @@ export class Runtime {
   async forget(id: string): Promise<void> {
     await this.stop(id);
     this.runs.delete(id);
+    this.mockLogs.delete(id);
     const store = this.logStores.get(id);
     this.logStores.delete(id);
     if (store) (await store).close();
@@ -315,7 +328,7 @@ export class Runtime {
     logs.system(lt(host === LAN_HOST ? 'logStartLan' : 'logStart', { type: m.type, port }));
 
     try {
-      if (m.type === 'static') await this.startStatic(run, p.path, m.static, logs, ownSpecFile(m));
+      if (m.type === 'static') await this.startStatic(run, p.path, m, logs);
       else await this.startCommand(run, p.path, m.command, logs);
     } catch (err) {
       run.status = 'failed';
@@ -326,7 +339,10 @@ export class Runtime {
     return this.info(p.id);
   }
 
-  private async startStatic(run: Run, dir: string, cfg: StaticConfig, logs: LogStore, specFile: string | null = null): Promise<void> {
+  private async startStatic(run: Run, dir: string, m: Manifest & { type: 'static' }, logs: LogStore): Promise<void> {
+    const cfg = m.static;
+    const specFile = ownSpecFile(m);
+    const mock = mockConfig(m);
     const root = path.resolve(dir, cfg.root);
     if (!(await isDirectory(root))) throw new Error(lt('staticRootMissing', { path: root }));
     const server = Fastify({ logger: false, forceCloseConnections: true });
@@ -355,6 +371,10 @@ export class Runtime {
         server.get(SPEC_MARKDOWN_PATH, async (_req, reply) =>
           reply.type('application/javascript; charset=utf-8').header('Cache-Control', 'no-store').send(await readMarkdownScript()),
         );
+      }
+      if (mock) {
+        // Mock API dari contoh di spec (apimock.ts); file spec dicari ulang tiap request.
+        await registerMock(server, { id: run.id, config: mock, dir, specFile: () => effectiveSpecFile(dir, m), log: this.mockLog(run.id) });
       }
       const liveReload = cfg.inject && cfg.liveReload;
       if (cfg.inject) {

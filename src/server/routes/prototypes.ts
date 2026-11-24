@@ -20,6 +20,7 @@ import {
   detectSpecCandidates,
   listApiSpecs,
   listLocalApiSpecs,
+  mockConfig,
   prototypeSpec,
   setLocalApiSpec,
   syncApiSpec,
@@ -27,6 +28,7 @@ import {
   useApiSpec,
   type SpecUseResult,
 } from '../../core/apispec.js';
+import type { MockEntry } from '../../core/apimock.js';
 import { AppError, errorMessage } from '../../core/errors.js';
 import { fileExists, isDirectory } from '../../core/fsutil.js';
 import { loadManifest, MANIFEST_FILE, parseManifest, writeManifest } from '../../core/manifest.js';
@@ -403,6 +405,55 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
   // Perbarui halaman docs API Spec (docs.js, docs.css) ke template versi ini: { "create"?: true }.
   app.post<IdParams & { Body: { create?: unknown } | null }>('/prototypes/:id/api-spec/docs', async (req) =>
     updateSpecDocs(registry, req.params.id, { create: req.body?.create === true }));
+
+  // ---------- Mock API (src/core/apimock.ts) ----------
+  // Konfigurasi mock + riwayat request terakhir. Mock dilayani server static prototype, bukan daemon.
+  app.get<IdParams & TailQuery>('/prototypes/:id/mock', async (req) => {
+    const p = await registry.require(req.params.id);
+    const cfg = p.manifest?.type === 'static' ? mockConfig(p.manifest) : null;
+    const port = runtime.info(p.id).port;
+    return {
+      id: p.id,
+      enabled: !!cfg,
+      /** Alasan mock tidak aktif: tanpa spec, dimatikan di manifest, atau mode command (belum didukung). */
+      reason: cfg ? null : !p.manifest?.apiSpec ? 'no-spec' : p.manifest.apiSpec.mock === false ? 'disabled' : p.manifest.type === 'command' ? 'command' : null,
+      basePath: cfg?.basePath ?? null,
+      delayMs: cfg?.delayMs ?? null,
+      url: cfg && port ? `http://localhost:${port}${cfg.basePath}` : null,
+      requests: runtime.mockLog(p.id).tail(parseTail(req.query.tail, 100)),
+    };
+  });
+
+  // Server-Sent Events: request mock terakhir lalu yang baru secara realtime ({ "clear": true } saat dikosongkan).
+  app.get<IdParams & TailQuery>('/prototypes/:id/mock/stream', async (req, reply) => {
+    const p = await registry.require(req.params.id);
+    const log = runtime.mockLog(p.id);
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    const send = (e: MockEntry) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+    const clear = () => res.write(`data: ${JSON.stringify({ clear: true })}\n\n`);
+    for (const e of log.tail(parseTail(req.query.tail, 100))) send(e);
+    log.on('entry', send);
+    log.on('clear', clear);
+    const heartbeat = setInterval(() => res.write(': ping\n\n'), 15_000);
+    req.raw.on('close', () => {
+      clearInterval(heartbeat);
+      log.off('entry', send);
+      log.off('clear', clear);
+    });
+  });
+
+  app.delete<IdParams>('/prototypes/:id/mock/requests', async (req) => {
+    const p = await registry.require(req.params.id);
+    runtime.mockLog(p.id).clear();
+    return { id: p.id, cleared: true };
+  });
 
   app.post<IdParams>('/prototypes/:id/reload',async (req) => view(await registry.require(req.params.id)));
 

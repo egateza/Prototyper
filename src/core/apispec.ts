@@ -3,6 +3,8 @@ import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { syncAgentFiles, type AgentFileResult } from './agentfiles.js';
 import { APP_DIR } from './appfiles.js';
+import { CLIENT_FILE, generateClient } from './apiclient.js';
+import { MOCK_DEFAULT_BASE, mockBasePath } from './openapi.js';
 import { apiSpecTemplateFiles } from './apispectemplate.js';
 import { AppError, errorMessage } from './errors.js';
 import { defineMessages, getProcessLocale } from './i18n.js';
@@ -100,6 +102,35 @@ export function apiSpecDir(m: Manifest): string {
 export function ownSpecFile(m: Manifest): string | null {
   if (m.apiSpec?.source) return apiSpecFile(m);
   if (m.apiSpec?.local) return toPosix(m.apiSpec.local);
+  return null;
+}
+
+// ---------- Mock server (apimock.ts) ----------
+
+// mockConfig dkk. tinggal di openapi.ts (dipakai juga agentfiles.ts tanpa siklus impor).
+export { MOCK_DEFAULT_BASE, mockBasePath, mockConfig, type MockConfig } from './openapi.js';
+
+/**
+ * File spec yang dipakai mock, relatif ke folder prototype: miliknya sendiri, atau salinan di
+ * folder `apiSpec.dir` pemakai (nama file sama dengan file API Spec; ditebak tanpa registry:
+ * `openapi.yaml` dulu, lalu file .yaml/.yml/.json pertama yang berisi `openapi:`).
+ */
+export async function effectiveSpecFile(dir: string, m: Manifest): Promise<string | null> {
+  const own = ownSpecFile(m);
+  if (own) return own;
+  if (!m.apiSpec?.use) return null;
+  const sub = apiSpecDir(m);
+  let names: string[];
+  try {
+    names = (await fs.readdir(path.join(dir, ...sub.split('/')))).sort();
+  } catch {
+    return null;
+  }
+  if (names.includes(SPEC_DEFAULT_FILE)) return path.posix.join(sub, SPEC_DEFAULT_FILE);
+  for (const n of names) {
+    if (!SPEC_EXT.test(n)) continue;
+    if (SPEC_MARK.test(await readHead(path.join(dir, ...sub.split('/'), n)))) return path.posix.join(sub, n);
+  }
   return null;
 }
 
@@ -228,6 +259,8 @@ export interface SpecConsumerStatus {
   dir: string;
   /** Salinan spec, relatif ke folder pemakai (posix); null bila API Spec tidak ditemukan. */
   file: string | null;
+  /** client.js yang dibuat dari spec (posix); null bila spec tidak ditemukan/tidak valid. */
+  client: string | null;
   /** API Spec yang dipakai terdaftar & valid. */
   found: boolean;
   state: SpecCopyState | null;
@@ -255,12 +288,24 @@ interface CopyPlan {
   rel: string;
   src: string;
   dest: string;
+  /** client.js yang dibuat dari spec (relatif & absolut). */
+  clientRel: string;
+  clientDest: string;
+  basePath: string;
 }
 
 function plan(spec: Valid, consumer: ResolvedPrototype, dir: string): CopyPlan {
   const file = apiSpecFile(spec.manifest);
   const rel = path.posix.join(dir, path.posix.basename(file));
-  return { rel, src: path.join(spec.path, ...file.split('/')), dest: path.join(consumer.path, ...rel.split('/')) };
+  const clientRel = path.posix.join(dir, CLIENT_FILE);
+  return {
+    rel,
+    src: path.join(spec.path, ...file.split('/')),
+    dest: path.join(consumer.path, ...rel.split('/')),
+    clientRel,
+    clientDest: path.join(consumer.path, ...clientRel.split('/')),
+    basePath: consumer.manifest ? mockBasePath(consumer.manifest) : MOCK_DEFAULT_BASE,
+  };
 }
 
 async function readOrNull(file: string): Promise<Buffer | null> {
@@ -272,10 +317,33 @@ async function readOrNull(file: string): Promise<Buffer | null> {
   }
 }
 
-async function expected(p: CopyPlan, specId: string, consumerId: string): Promise<Buffer | null> {
+interface Expected {
+  spec: Buffer;
+  /** null bila spec tidak bisa diparse (client lama dibiarkan). */
+  client: Buffer | null;
+}
+
+async function expected(p: CopyPlan, specId: string, consumerId: string): Promise<Expected | null> {
   const src = await readOrNull(p.src);
   if (!src) return null;
-  return Buffer.concat([Buffer.from(copyHeader(p.rel, specId, consumerId), 'utf8'), src]);
+  let client: Buffer | null = null;
+  try {
+    const doc = parseSpecText(src.toString('utf8'), p.rel);
+    summarizeSpec(doc);
+    const code = generateClient(doc, { spec: specId, consumer: consumerId, basePath: p.basePath, file: p.clientRel, locale: getProcessLocale() });
+    client = Buffer.from(code, 'utf8');
+  } catch {
+    /* spec tidak valid: hanya file spec yang disalin */
+  }
+  return { spec: Buffer.concat([Buffer.from(copyHeader(p.rel, specId, consumerId), 'utf8'), src]), client };
+}
+
+/** Isi salinan spec & client.js saat ini, dan apakah keduanya sama dengan yang diharapkan. */
+async function copyState(p: CopyPlan, want: Expected): Promise<{ spec: Buffer | null; client: Buffer | null; same: boolean }> {
+  const spec = await readOrNull(p.dest);
+  const client = want.client ? await readOrNull(p.clientDest) : null;
+  const same = !!spec?.equals(want.spec) && (!want.client || !!client?.equals(want.client));
+  return { spec, client, same };
 }
 
 function requireSpec(list: ResolvedPrototype[], specId: string): Valid {
@@ -299,12 +367,19 @@ export async function specConsumerStatus(list: ResolvedPrototype[], consumer: Va
   const dir = apiSpecDir(consumer.manifest);
   const base = { id: consumer.id, name: consumer.manifest.name, use, dir };
   const spec = list.find((p) => p.id === use);
-  if (!spec?.manifest || !isApiSpec(spec.manifest)) return { ...base, file: null, found: false, state: null, outdated: false };
+  if (!spec?.manifest || !isApiSpec(spec.manifest)) return { ...base, file: null, client: null, found: false, state: null, outdated: false };
   const p = plan(spec as Valid, consumer, dir);
   const want = await expected(p, use, consumer.id);
-  const have = await readOrNull(p.dest);
-  const state: SpecCopyState = !want ? 'source-missing' : !have ? 'missing' : have.equals(want) ? 'ok' : 'outdated';
-  return { ...base, file: p.rel, found: true, state, outdated: state === 'outdated' || state === 'missing' };
+  const have = want ? await copyState(p, want) : null;
+  const state: SpecCopyState = !want || !have ? 'source-missing' : !have.spec ? 'missing' : have.same ? 'ok' : 'outdated';
+  return {
+    ...base,
+    file: p.rel,
+    client: want?.client ? p.clientRel : null,
+    found: true,
+    state,
+    outdated: state === 'outdated' || state === 'missing',
+  };
 }
 
 /** Semua API Spec terdaftar beserta pemakainya. */
@@ -337,15 +412,22 @@ export async function listApiSpecs(registry: Registry): Promise<ApiSpecInfo[]> {
   return out;
 }
 
-async function copySpec(spec: Valid, consumer: ResolvedPrototype, dir: string): Promise<{ file: string; action: SpecCopyAction }> {
+/** Salin spec dan tulis client.js; hanya file yang berbeda yang ditulis. */
+async function copySpec(
+  spec: Valid,
+  consumer: ResolvedPrototype,
+  dir: string,
+): Promise<{ file: string; client: string | null; action: SpecCopyAction }> {
   const p = plan(spec, consumer, dir);
   const want = await expected(p, spec.id, consumer.id);
-  if (!want) return { file: p.rel, action: 'source-missing' };
-  const have = await readOrNull(p.dest);
-  if (have?.equals(want)) return { file: p.rel, action: 'unchanged' };
+  if (!want) return { file: p.rel, client: null, action: 'source-missing' };
+  const have = await copyState(p, want);
+  const client = want.client ? p.clientRel : null;
+  if (have.same) return { file: p.rel, client, action: 'unchanged' };
   await fs.mkdir(path.dirname(p.dest), { recursive: true });
-  await fs.writeFile(p.dest, want);
-  return { file: p.rel, action: have ? 'updated' : 'created' };
+  if (!have.spec?.equals(want.spec)) await fs.writeFile(p.dest, want.spec);
+  if (want.client && !have.client?.equals(want.client)) await fs.writeFile(p.clientDest, want.client);
+  return { file: p.rel, client, action: have.spec ? 'updated' : 'created' };
 }
 
 /** Ubah `apiSpec` di prototyper.json (isi mentah dipertahankan agar file tetap ringkas). */
@@ -364,6 +446,7 @@ export interface SpecUseResult {
   apiSpec: string;
   dir: string;
   file: string;
+  client: string | null;
   action: SpecCopyAction;
   agentFiles: AgentFileResult[];
 }
@@ -396,6 +479,7 @@ export interface SpecSyncResult {
   id: string;
   apiSpec: string;
   file: string | null;
+  client: string | null;
   action: SpecCopyAction | null;
   error: string | null;
 }
@@ -425,7 +509,7 @@ export async function syncApiSpec(registry: Registry, id?: string): Promise<Spec
       const spec = requireSpec(list, use);
       out.push({ id: c.id, apiSpec: use, ...(await copySpec(spec, c, apiSpecDir(m))), error: null });
     } catch (err) {
-      out.push({ id: c.id, apiSpec: use, file: null, action: null, error: errorMessage(err) });
+      out.push({ id: c.id, apiSpec: use, file: null, client: null, action: null, error: errorMessage(err) });
     }
   }
   return out;

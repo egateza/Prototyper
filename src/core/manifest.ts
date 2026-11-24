@@ -20,6 +20,7 @@ const t = defineMessages({
     specDirUseOnly: 'dir hanya untuk pemakai (use)',
     specRequired: 'isi source: true (API Spec), use: "<id>" (memakai API Spec), atau local: "<file>" (spec sendiri)',
     specExt: 'file spec harus berekstensi .yaml, .yml, atau .json',
+    mockBase: 'basePath harus diawali "/", berisi huruf/angka/-/_/./~ saja, bukan "/" saja, dan bukan di bawah /__prototyper',
     invalid: '{source} tidak valid: {issues}',
     notFound: '{file} tidak ditemukan di {dir}. Buat dengan: prototyper init "{dir}"',
     notJson: '{file} bukan JSON yang valid: {message}',
@@ -40,6 +41,7 @@ const t = defineMessages({
     specDirUseOnly: 'dir is only for consumers (use)',
     specRequired: 'set source: true (API Spec), use: "<id>" (uses an API Spec), or local: "<file>" (own spec)',
     specExt: 'the spec file must have a .yaml, .yml, or .json extension',
+    mockBase: 'basePath must start with "/", contain only letters/digits/-/_/./~, not be "/" alone, and not be under /__prototyper',
     invalid: '{source} is invalid: {issues}',
     notFound: '{file} was not found in {dir}. Create it with: prototyper init "{dir}"',
     notJson: '{file} is not valid JSON: {message}',
@@ -78,6 +80,17 @@ const regexString = z
 
 /** File spec OpenAPI: path relatif berekstensi .yaml/.yml/.json. */
 const specFile = relPath.refine((p) => /\.(ya?ml|json)$/i.test(p), { error: () => t('specExt') });
+
+/** Path dasar mock API, mis. "/__api" atau "/api/v1". */
+const mockBasePath = z
+  .string()
+  .refine(
+    (p) =>
+      /^(\/[A-Za-z0-9._~-]+)+\/?$/.test(p) &&
+      !p.split('/').some((seg) => seg === '.' || seg === '..') &&
+      !/^\/__prototyper(\/|$)/i.test(p),
+    { error: () => t('mockBase') },
+  );
 
 export const staticConfigSchema = z
   .object({
@@ -204,6 +217,28 @@ const baseShape = {
       local: specFile
         .optional()
         .describe('Spec sendiri: file OpenAPI milik prototype ini (mis. "docs/openapi.yaml"), relatif ke folder prototype'),
+      mock: z
+        .union([
+          z.boolean(),
+          z
+            .object({
+              basePath: mockBasePath
+                .optional()
+                .describe('Path dasar mock di server prototype (default "/__api"), mis. "/api/v1"'),
+              delayMs: z
+                .number()
+                .int()
+                .min(0)
+                .max(30000)
+                .optional()
+                .describe('Jeda setiap respons mock dalam milidetik (default 0), untuk mencoba tampilan memuat'),
+            })
+            .strict(),
+        ])
+        .optional()
+        .describe(
+          'Mock server (mode static): respons dari example/examples di spec, di <basePath>/… (default aktif di "/__api"). false = mati',
+        ),
     })
     .strict()
     .refine((d) => [d.source, d.use, d.local].filter(Boolean).length <= 1, { error: () => t('specPickOne') })

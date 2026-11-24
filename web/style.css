@@ -296,6 +296,23 @@ h2 .kind-tag { font-size: 11px; line-height: 18px; vertical-align: 3px; margin: 
 .log-tools .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .log-tools .live i { width: 6px; height: 6px; background: var(--ok); border-radius: 50%; animation: blink 1.4s infinite; }
 .log-tools .live.off i { background: var(--idle); animation: none; }
+.log-tools .live[hidden], .log-tabs[hidden], .log[hidden] { display: none; }
+/* Log request mock API */
+.mock-count { margin-left: 5px; font-size: 11px; color: var(--muted); font-weight: 600; }
+.mock-count.warn { color: var(--warn); }
+.mock-log { white-space: normal; word-break: normal; }
+.mock-log .mock-hint { color: #9a99aa; margin-bottom: 8px; font-family: var(--font); font-size: 12px; line-height: 1.5; }
+.mock-log .mock-hint code { color: var(--log-fg); background: rgb(255 255 255 / .1); padding: 0 4px; border-radius: 4px; font: 11.5px var(--mono); }
+.log-tabs button { white-space: nowrap; }
+.mock-log .mock-empty { color: #6d6c7d; }
+.mock-log .mrow { display: flex; gap: 10px; align-items: baseline; white-space: nowrap; }
+.mock-log .mrow .m { width: 52px; flex: none; color: color-mix(in oklab, var(--accent) 60%, #fff); font-weight: 600; }
+.mock-log .mrow .st { width: 28px; flex: none; color: #7fd4a0; }
+.mock-log .mrow.err .st { color: #ffc46b; }
+.mock-log .mrow.gap .st, .mock-log .mrow.gap .n { color: #ff8a8d; }
+.mock-log .mrow .u { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mock-log .mrow .n { color: #9a99aa; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.mock-log .mrow .ms { color: #6d6c7d; flex: none; margin-left: auto; }
 .json { margin: 0; background: var(--surface-2); border-radius: var(--r); padding: 14px; font: 12px/1.6 var(--mono); overflow: auto; white-space: pre; }
 .json .k { color: var(--accent-ink); } .json .s { color: var(--ok); } .json .n { color: var(--warn); }
 
