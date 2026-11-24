@@ -248,6 +248,8 @@ aside h2 { font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; c
 aside a { display: flex; justify-content: space-between; gap: .5rem; padding: .25rem .4rem; color: inherit; text-decoration: none; border-radius: 6px; font-size: .875rem; }
 aside a:hover { background: var(--surface-2); }
 aside a small { color: var(--muted); }
+aside a.active { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+aside a.active small { color: inherit; }
 main { padding: 1.5rem 2rem 4rem; max-width: 64rem; min-width: 0; }
 h1 { margin: 0 0 .25rem; }
 .muted { color: var(--muted); }
@@ -279,7 +281,12 @@ details > summary::-webkit-details-marker { display: none; }
 .op > summary code.path { font-size: .95rem; font-weight: 600; white-space: nowrap; }
 .op > summary .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .op > summary .op-id { font-size: .75rem; color: var(--muted); white-space: nowrap; }
-.op.deprecated > summary code.path { text-decoration: line-through; opacity: .7; }
+/* Endpoint usang: serba abu-abu (badge method, garis kiri, teks, tombol Coba) + path dicoret. */
+.op.deprecated { --m: var(--muted); background: var(--surface); }
+.op.deprecated > summary, .op.deprecated .op-body { color: var(--muted); }
+.op.deprecated > summary .m { background: var(--muted); opacity: .8; }
+.op.deprecated > summary code.path { text-decoration: line-through; }
+.op.deprecated .type, .op.deprecated .code.ok, .op.deprecated .code.err { color: var(--muted); }
 .op-body { padding: .25rem 1rem 1rem; }
 .m { font: 700 .7rem ui-monospace, monospace; padding: .15rem .4rem; border-radius: 4px; color: #fff; background: var(--m, var(--muted)); min-width: 3.6rem; text-align: center; flex: none; }
 h4 { margin: 1rem 0 .25rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
@@ -302,7 +309,7 @@ pre { background: var(--surface); border: 1px solid var(--border); border-radius
 /* Coba endpoint lewat mock Prototyper */
 .try { margin: .75rem 0 .25rem; }
 .try-btn { font: inherit; font-size: .85rem; padding: .3rem .75rem; border: 1px solid var(--m, var(--border)); border-radius: 8px; background: none; color: var(--m, var(--accent)); cursor: pointer; font-weight: 600; }
-.try-btn.on { background: color-mix(in oklab, var(--m, var(--accent)) 12%, transparent); }
+.try-btn.on { color: var(--delete); border-color: var(--delete); background: color-mix(in oklab, var(--delete) 10%, transparent); }
 .try-form { margin-top: .6rem; padding: .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); display: grid; gap: .6rem; }
 .try-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .5rem .75rem; }
 .try-f { display: grid; gap: .2rem; font-size: .8rem; }
@@ -315,7 +322,12 @@ pre { background: var(--surface); border: 1px solid var(--border); border-radius
 .try-send:disabled { opacity: .6; cursor: default; }
 .try-hint { font-size: .78rem; }
 .try-out { border-top: 1px solid var(--border); padding-top: .6rem; }
-.try-req { display: flex; flex-wrap: wrap; gap: .4rem .8rem; font-size: .8rem; word-break: break-all; }
+.try-curl-head { display: flex; justify-content: space-between; align-items: center; font-size: .8rem; }
+.try-curl pre { white-space: pre-wrap; word-break: break-all; margin-top: .2rem; }
+.copy-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--muted); cursor: pointer; transition: color .15s, border-color .15s, background .15s; }
+.copy-btn:hover { color: var(--text); background: var(--surface-2); }
+.copy-btn.done { color: var(--post); border-color: var(--post); background: color-mix(in oklab, var(--post) 12%, transparent); }
+.copy-btn.fail { color: var(--delete); border-color: var(--delete); }
 .try-res { margin: .4rem 0 .2rem; font-size: .85rem; }
 @media (max-width: 760px) {
   body { grid-template-columns: 1fr; }
@@ -336,16 +348,16 @@ const L = ID
       name: 'Nama', in: 'Di', type: 'Tipe', desc: 'Keterangan', deprecated: 'usang', search: 'Cari endpoint: path, ringkasan, operationId, tag…',
       openAll: 'Buka semua', closeAll: 'Tutup semua', count: (n, all) => (n === all ? all + ' endpoint' : n + ' dari ' + all + ' endpoint'),
       noMatch: 'Tidak ada endpoint yang cocok.', more: 'Selengkapnya', less: 'Ringkas', tags: 'Grup',
-      try: 'Coba', send: 'Kirim', status: 'Status', statusDefault: 'bawaan (sukses)', exampleSel: 'Contoh', exampleDefault: 'bawaan',
-      sending: 'Mengirim…', bodyInvalid: 'Body bukan JSON yang valid.', failed: 'Gagal', noBody: '(tanpa isi)',
+      try: 'Coba', cancel: 'Batal', send: 'Kirim', status: 'Status', statusDefault: 'bawaan (sukses)', exampleSel: 'Contoh', exampleDefault: 'bawaan',
+      sending: 'Mengirim…', bodyInvalid: 'Body bukan JSON yang valid.', failed: 'Gagal', noBody: '(tanpa isi)', copy: 'Salin', copied: 'Tersalin!', copyFailed: 'Gagal menyalin',
       tryHint: (base) => 'Dikirim ke mock Prototyper di ' + base + '/…; tercatat di tab Mock API.' }
   : { params: 'Parameters', body: 'Request body', responses: 'Responses', example: 'Example', required: 'required', schemas: 'Schemas', other: 'Other',
       none: 'No endpoints yet. Add them to openapi.yaml.', noServer: 'The spec could not be loaded. Open this page through Prototyper (prototyper start <id>).',
       name: 'Name', in: 'In', type: 'Type', desc: 'Description', deprecated: 'deprecated', search: 'Search endpoints: path, summary, operationId, tag…',
       openAll: 'Expand all', closeAll: 'Collapse all', count: (n, all) => (n === all ? all + ' endpoints' : n + ' of ' + all + ' endpoints'),
       noMatch: 'No matching endpoints.', more: 'Show more', less: 'Show less', tags: 'Groups',
-      try: 'Try it', send: 'Send', status: 'Status', statusDefault: 'default (success)', exampleSel: 'Example', exampleDefault: 'default',
-      sending: 'Sending…', bodyInvalid: 'The body is not valid JSON.', failed: 'Failed', noBody: '(no body)',
+      try: 'Try it', cancel: 'Cancel', send: 'Send', status: 'Status', statusDefault: 'default (success)', exampleSel: 'Example', exampleDefault: 'default',
+      sending: 'Sending…', bodyInvalid: 'The body is not valid JSON.', failed: 'Failed', noBody: '(no body)', copy: 'Copy', copied: 'Copied!', copyFailed: 'Copy failed',
       tryHint: (base) => 'Sent to the Prototyper mock at ' + base + '/…; logged in the Mock API tab.' };
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -447,7 +459,7 @@ function opHtml(o) {
     '<summary><span class="m">' + method.toUpperCase() + '</span><code class="path">' + esc(path) + '</code><span class="sum">' + esc(op.summary ?? '') +
     (op.deprecated ? ' <span class="muted">(' + L.deprecated + ')</span>' : '') + '</span>' + (op.operationId ? '<code class="op-id">' + esc(op.operationId) + '</code>' : '') + '</summary>' +
     '<div class="op-body">' + mdBlock(op.description) +
-    (MOCK ? '<div class="try"><button type="button" class="try-btn" data-try="' + o.i + '">▶ ' + L.try + '</button><div class="try-box" hidden></div></div>' : '') +
+    (MOCK ? '<div class="try"><button type="button" class="try-btn" data-try="' + o.i + '" aria-expanded="false">▶ ' + L.try + '</button><div class="try-box" hidden></div></div>' : '') +
     (paramRows ? '<h4>' + L.params + '</h4><table class="t"><tr><th>' + L.name + '</th><th>' + L.in + '</th><th>' + L.type + '</th><th>' + L.desc + '</th></tr>' + paramRows + '</table>' : '') +
     (body ? '<h4>' + L.body + (body.required ? ' <span class="req">*</span>' : '') + '</h4>' + mdBlock(body.description) + contentHtml(body.content) : '') +
     (responses ? '<h4>' + L.responses + '</h4>' + responses : '') +
@@ -499,6 +511,50 @@ function openHash() {
   if (!el) return;
   for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
   el.scrollIntoView({ block: 'start' });
+  setActive(el.closest('.tag')?.id, true);
+}
+
+// ---------- Grup aktif di sidebar ----------
+// Ditandai dari posisi gulir (bagian yang judulnya sudah melewati toolbar), dari klik grup, dan dari
+// endpoint yang dibuka/difokuskan. Setelah klik/lompatan, penanda dikunci sebentar agar event gulir
+// akibat lompatan itu tidak memindahkannya ke grup sebelumnya (grup pendek di dasar halaman).
+let activeSec = null;
+let holdUntil = 0;
+
+function setActive(id, hold) {
+  if (hold) holdUntil = performance.now() + 700;
+  if (!id || id === activeSec) return;
+  activeSec = id;
+  for (const a of document.querySelectorAll('#nav a.active')) {
+    a.classList.remove('active');
+    a.removeAttribute('aria-current');
+  }
+  const a = document.querySelector('#nav a[href="#' + CSS.escape(id) + '"]');
+  if (!a) return;
+  a.classList.add('active');
+  a.setAttribute('aria-current', 'location');
+  // Sidebar panjang: pastikan grup aktif terlihat (hanya bila sidebar bisa digulir sendiri).
+  const nav = document.querySelector('#nav');
+  if (nav.scrollHeight > nav.clientHeight + 1 && getComputedStyle(nav).position === 'sticky') {
+    const top = a.offsetTop - nav.scrollTop;
+    if (top < 40 || top > nav.clientHeight - 40) nav.scrollTop = a.offsetTop - nav.clientHeight / 2;
+  }
+}
+
+function spy() {
+  if (performance.now() < holdUntil) return;
+  const secs = [...document.querySelectorAll('#doc > details.tag:not([hidden])')];
+  if (!secs.length) return;
+  const line = (document.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 0) + 8;
+  let cur = secs[0];
+  // Di dasar halaman, grup pendek terakhir tidak pernah mencapai toolbar: pakai batas tengah layar.
+  const atBottom = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+  const limit = atBottom ? Math.max(line, innerHeight / 2) : line;
+  for (const s of secs) {
+    if (s.getBoundingClientRect().top <= limit) cur = s;
+    else break;
+  }
+  setActive(cur.id);
 }
 
 // ---------- Coba (mock Prototyper) ----------
@@ -536,6 +592,59 @@ function tryForm(o) {
       [...names].map((n) => '<option>' + esc(n) + '</option>').join('') + '</select></label>' : '') +
     '<button type="submit" class="try-send">' + L.send + '</button><span class="muted try-hint">' + esc(L.tryHint(MOCK.basePath)) + '</span></div>' +
     '<div class="try-out" hidden></div></form>';
+}
+
+/** Perintah curl (shell POSIX: bash, Git Bash, WSL, macOS) yang sama dengan request yang dikirim. */
+function curlOf(method, url, headers, body) {
+  const sh = (s) => "'" + String(s).replace(/'/g, "'\\\\''") + "'";
+  const parts = ['curl' + (method === 'GET' ? '' : ' -X ' + method) + ' ' + sh(new URL(url, location.href).href)];
+  for (const [k, v] of Object.entries(headers)) parts.push('-H ' + sh(k + ': ' + v));
+  if (body !== undefined) parts.push('--data ' + sh(body));
+  return parts.join(' \\\\\\n  ');
+}
+
+const ICON = {
+  copy: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>',
+  done: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+  fail: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+};
+
+/** Tombol salin: 'copy' | 'done' (centang hijau) | 'fail' (silang merah). */
+function setCopyIcon(b, state) {
+  b.innerHTML = ICON[state];
+  b.classList.toggle('done', state === 'done');
+  b.classList.toggle('fail', state === 'fail');
+  const label = state === 'done' ? L.copied : state === 'fail' ? L.copyFailed : L.copy;
+  b.title = label;
+  b.setAttribute('aria-label', label);
+}
+
+/**
+ * Salin ke clipboard. navigator.clipboard hanya ada di konteks aman (https/localhost); halaman yang
+ * dibuka lewat IP LAN (http://192.168…) memakai cara lama (textarea + execCommand).
+ */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    /* coba cara lama */
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    /* tidak didukung */
+  }
+  ta.remove();
+  return ok;
 }
 
 function showTry(f, html) {
@@ -592,7 +701,8 @@ async function sendTry(f) {
     }
     const exName = res.headers.get('x-prototyper-example');
     const info = [res.headers.get('x-prototyper-operation'), exName && exName !== 'example' ? (exName === 'schema' ? 'schema' : 'example=' + decodeURIComponent(exName)) : ''].filter(Boolean).join(' · ');
-    showTry(f, '<div class="try-req"><code>' + esc(method + ' ' + full) + '</code>' + (headers.Prefer ? '<code class="muted">Prefer: ' + esc(headers.Prefer) + '</code>' : '') + '</div>' +
+    showTry(f, '<div class="try-curl"><div class="try-curl-head"><span class="muted">curl</span><button type="button" class="copy-btn" data-copy-curl title="' + L.copy + '" aria-label="' + L.copy + '">' + ICON.copy + '</button></div>' +
+      '<pre>' + esc(curlOf(method, full, headers, body)) + '</pre></div>' +
       '<div class="try-res"><span class="code ' + (res.ok ? 'ok' : 'err') + '">' + res.status + '</span> <span class="muted">' + ms + ' ms' + (info ? ' · ' + esc(info) : '') + '</span></div>' +
       (text ? '<pre>' + esc(pretty) + '</pre>' : '<p class="muted">' + L.noBody + '</p>'));
   } catch (err) {
@@ -616,6 +726,8 @@ function wire(total) {
     for (const tag of document.querySelectorAll('.tag:not(#schemas)')) tag.hidden = !tag.querySelector('.op:not([hidden])');
     document.querySelector('#count').textContent = L.count(shown, total);
     document.querySelector('#no-match').hidden = shown > 0;
+    holdUntil = 0;
+    spy();
   });
   let bulk = false; // Buka/Tutup semua tidak mengubah hash
   const all = (open) => {
@@ -634,8 +746,25 @@ function wire(total) {
   // Tautan langsung: endpoint yang dibuka menjadi #op-… (bukan #/…, jadi tetap halaman "/" bagi komentar).
   document.addEventListener('toggle', (e) => {
     const d = e.target;
-    if (!bulk && d instanceof HTMLDetailsElement && d.open && d.classList.contains('op')) history.replaceState(null, '', '#' + d.id);
+    if (!bulk && d instanceof HTMLDetailsElement && d.open && d.classList.contains('op')) {
+      history.replaceState(null, '', '#' + d.id);
+      setActive(d.closest('.tag')?.id);
+    }
   }, true);
+  // Fokus di sebuah endpoint (mis. mengetik di form Coba) = grupnya aktif.
+  document.addEventListener('focusin', (e) => {
+    const tag = e.target.closest?.('#doc > details.tag');
+    if (tag) setActive(tag.id);
+  });
+  let ticking = false;
+  addEventListener('scroll', () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      spy();
+    });
+  }, { passive: true });
   addEventListener('hashchange', openHash);
   // Coba: form dibuat saat pertama dibuka (halaman tetap ringan untuk spec besar).
   document.addEventListener('click', (e) => {
@@ -648,6 +777,20 @@ function wire(total) {
     }
     box.hidden = !box.hidden;
     b.classList.toggle('on', !box.hidden);
+    // Terbuka: tombol menjadi Batal (menutup form); tertutup: kembali ke Coba.
+    b.textContent = box.hidden ? '▶ ' + L.try : '✕ ' + L.cancel;
+    b.setAttribute('aria-expanded', String(!box.hidden));
+  });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-copy-curl]');
+    if (!b) return;
+    const text = b.closest('.try-curl').querySelector('pre').textContent;
+    copyText(text).then((ok) => {
+      // Ikon salin → centang (berhasil) / silang (gagal), lalu kembali.
+      setCopyIcon(b, ok ? 'done' : 'fail');
+      clearTimeout(b._t);
+      b._t = setTimeout(() => setCopyIcon(b, 'copy'), 2000);
+    });
   });
   document.addEventListener('submit', (e) => {
     const f = e.target.closest('form.try-form');
@@ -656,9 +799,12 @@ function wire(total) {
     sendTry(f);
   });
   document.querySelector('#nav').addEventListener('click', (e) => {
-    const a = e.target.closest('a[data-tag]');
-    if (a) document.getElementById('tag-' + a.dataset.tag).open = true;
+    const a = e.target.closest('a[href^="#"]');
+    if (!a) return;
+    if (a.dataset.tag) document.getElementById('tag-' + a.dataset.tag).open = true;
+    setActive(a.getAttribute('href').slice(1), true);
   });
+  spy();
 }
 
 try {

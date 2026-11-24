@@ -648,6 +648,7 @@ dialog.small p { margin: 0; }
 .spec-ops li code { font: 12px var(--mono); white-space: nowrap; }
 .spec-ops li .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spec-ops li.dep { opacity: .55; text-decoration: line-through; }
+.spec-ops li.dep .m { --m: var(--idle); }
 .spec-ops .m { --m: var(--idle); flex: none; min-width: 52px; text-align: center; font: 700 10px/16px var(--mono); border-radius: 4px;
   color: var(--m); background: color-mix(in oklab, var(--m) 14%, transparent); }
 .spec-ops .m.get { --m: var(--info); } .spec-ops .m.post { --m: var(--ok); } .spec-ops .m.put { --m: var(--warn); }
