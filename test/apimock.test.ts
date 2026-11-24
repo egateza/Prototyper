@@ -235,7 +235,7 @@ describe('client.js', () => {
     }
   });
 
-  it('api use membuat client.js; client yang diubah/basePath berubah = outdated', async () => {
+  it('api use membuat client.js; client diubah tangan = modified; basePath berubah = outdated', async () => {
     const reg = new Registry(tmpDir());
     const workspace = tmpDir('prototyper-ws-');
     await createPrototype(reg, { id: 'toko-api', template: 'api-spec', workspace });
@@ -246,8 +246,9 @@ describe('client.js', () => {
     expect(read(clientFile)).toContain('export function daftarProduk');
 
     writeFileSync(clientFile, '// diubah');
-    expect((await listApiSpecs(reg))[0]?.consumers[0]).toMatchObject({ state: 'outdated', client: 'api/client.js' });
-    expect((await syncApiSpec(reg, 'kasir'))[0]).toMatchObject({ action: 'updated' });
+    expect((await listApiSpecs(reg))[0]?.consumers[0]).toMatchObject({ state: 'modified', changedHere: true, client: 'api/client.js' });
+    expect((await syncApiSpec(reg, 'kasir'))[0]).toMatchObject({ action: 'kept' });
+    expect((await syncApiSpec(reg, 'kasir', { force: true }))[0]).toMatchObject({ action: 'updated' });
     expect(read(clientFile)).toContain('export function daftarProduk');
     expect(read(workspace, 'kasir', 'api', 'openapi.yaml')).toContain('openapi:'); // spec tidak ditulis ulang
 

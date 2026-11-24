@@ -15,6 +15,7 @@ import {
   type Role,
   type Source,
 } from '../core/comments.js';
+import { notifyProposalResolved, proposalEndpoint, specContext, type SpecContext } from '../core/apiproposals.js';
 import { AppError } from '../core/errors.js';
 import { defineMessages } from '../core/i18n.js';
 import type { Registry } from '../core/registry.js';
@@ -96,6 +97,13 @@ const t = defineMessages({
     rmDesc: 'hapus komentar yang belum dikerjakan agent',
     optForce: 'hapus walaupun komentar sudah dikerjakan agent / sudah selesai',
     deleted: '✓ {id} dihapus',
+    specSection: 'Bagian spec terkait ({file}{spec}):',
+    specMissing: '  (belum ada di spec) {endpoint}',
+    specSchemas: '  Skema: {names}',
+    specHint: '  Detail lengkap (operasi + skema): --json → spec',
+    proposalFrom: '    ⇄ usulan dari {from}{endpoint}',
+    proposalResultOf: '    ⇄ hasil usulan {comment} di API Spec {spec}',
+    notified: '  ⇄ "{id}" diberi tahu lewat komentar {comment} (giliran agent)',
   },
   en: {
     imageTag: '[image]',
@@ -172,6 +180,13 @@ const t = defineMessages({
     rmDesc: 'delete a comment the agent has not worked on yet',
     optForce: 'delete even if the agent has already worked on it / it is resolved',
     deleted: '✓ {id} deleted',
+    specSection: 'Related spec parts ({file}{spec}):',
+    specMissing: '  (not in the spec yet) {endpoint}',
+    specSchemas: '  Schemas: {names}',
+    specHint: '  Full details (operations + schemas): --json → spec',
+    proposalFrom: '    ⇄ proposal from {from}{endpoint}',
+    proposalResultOf: '    ⇄ outcome of proposal {comment} on API Spec {spec}',
+    notified: '  ⇄ "{id}" was notified with comment {comment} (waiting for the agent)',
   },
 });
 
@@ -204,6 +219,11 @@ export function formatComment(c: Comment): string {
     const a = c.anchor;
     lines.push(`    @ ${a.selector}${a.quote ? `  «${a.quote}»` : a.text ? `  ${t('anchorText', { text: a.text })}` : ''}`);
   }
+  if (c.proposal) {
+    const ep = proposalEndpoint(c.proposal);
+    lines.push(t('proposalFrom', { from: c.proposal.from, endpoint: ep ? ` · ${ep}` : '' }));
+  }
+  if (c.proposalResult) lines.push(t('proposalResultOf', { comment: c.proposalResult.comment, spec: c.proposalResult.spec }));
   if (c.text) lines.push(indent(c.text, '    '));
   lines.push(...attachmentLines(c.attachments, '    '));
   for (const r of c.replies) {
@@ -228,7 +248,7 @@ export function formatComment(c: Comment): string {
 }
 
 /** Teks `comments context`: komentar lengkap, lalu komentar selesai terkait dan keputusan secara ringkas. */
-export function formatContext(ctx: CommentContext): string {
+export function formatContext(ctx: CommentContext & { spec?: SpecContext }): string {
   const out = [formatComment(ctx.comment)];
   out.push('', t('relatedResolved', { n: ctx.related.length }));
   if (!ctx.related.length) out.push(t('none'));
@@ -240,6 +260,15 @@ export function formatContext(ctx: CommentContext): string {
   out.push('', t('previousDecisions', { n: ctx.decisions.length }));
   if (!ctx.decisions.length) out.push(t('none'));
   for (const d of ctx.decisions) out.push(`  ${d.date} · ${d.id}${d.selector ? ` · ${d.selector}` : ''} · ${d.text}`);
+  const s = ctx.spec;
+  if (s && (s.operations.length || s.missing.length)) {
+    out.push('', t('specSection', { file: s.file, spec: s.apiSpec ? ` ← ${s.apiSpec}` : '' }));
+    for (const o of s.operations) out.push(`  ${o.method.padEnd(6)} ${o.path}${o.operationId ? `  ${o.operationId}` : ''}${o.summary ? ` — ${o.summary}` : ''}`);
+    for (const m of s.missing) out.push(t('specMissing', { endpoint: [m.method, m.path].filter(Boolean).join(' ') }));
+    const names = Object.keys(s.schemas);
+    if (names.length) out.push(t('specSchemas', { names: names.join(', ') }));
+    if (s.operations.length) out.push(t('specHint'));
+  }
   return out.join('\n');
 }
 
@@ -325,8 +354,10 @@ export function registerCommentCommands(program: Command, act: Act): void {
         const o = cmd.opts<{ includeArchive?: boolean }>();
         const p = await ctx.registry.require(id ?? '');
         const c = await commentContext(p.path, cid ?? '', { includeArchive: !!o.includeArchive });
-        if (ctx.json) return printJson(c);
-        console.log(formatContext(c));
+        const spec = await specContext(ctx.registry, p.id, c.comment).catch(() => null);
+        const full = spec ? { ...c, spec } : c;
+        if (ctx.json) return printJson(full);
+        console.log(formatContext(full));
       }),
     );
 
@@ -398,8 +429,11 @@ export function registerCommentCommands(program: Command, act: Act): void {
         const p = await ctx.registry.require(id ?? '');
         const note = o.noteFile !== undefined || o.note !== undefined ? await resolveTextInput(o.note, o.noteFile, t('whatNote')) : undefined;
         const c = await resolveComment(p.path, cid ?? '', { note }, cliSource(o));
-        if (ctx.json) return printJson(c);
+        // Usulan API yang ditutup: beri tahu prototype peminta.
+        const notice = c.proposal ? await notifyProposalResolved(ctx.registry, p.id, c).catch(() => null) : null;
+        if (ctx.json) return printJson(notice ? { ...c, proposalNotice: notice } : c);
         console.log(t('resolved', { id: c.id }));
+        if (notice) console.log(t('notified', { id: notice.prototype, comment: notice.comment }));
       }),
     );
 

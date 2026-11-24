@@ -33,6 +33,12 @@ const t = defineMessages({
     stateOk: 'terbaru',
     stateOutdated: 'berbeda (perlu sync)',
     stateMissing: 'belum disalin (perlu sync)',
+    stateModified: 'diubah di prototype ini (sync tidak menimpanya)',
+    stateConflict: 'diubah di prototype ini, dan desain sistem juga berubah',
+    copyKept: 'dilewati: diubah di prototype ini',
+    changedHere: 'diubah di sini',
+    optForce: 'timpa juga salinan yang diubah di prototype pemakai',
+    keptHint: '  {files}: dilewati karena diubah di prototype ini. Pindahkan perubahannya ke desain sistem "{ds}", lalu: prototyper ds sync {id} --force',
     linkAdded: 'Tautan CSS ditambahkan ke {file}',
     linkPresent: '{file} sudah memuat CSS desain sistem',
     linkSkippedNote: 'Tautan CSS tidak ditambahkan: {note}',
@@ -94,6 +100,12 @@ const t = defineMessages({
     stateOk: 'up to date',
     stateOutdated: 'different (needs sync)',
     stateMissing: 'not copied yet (needs sync)',
+    stateModified: 'changed in this prototype (sync does not overwrite it)',
+    stateConflict: 'changed in this prototype, and the design system changed too',
+    copyKept: 'skipped: changed in this prototype',
+    changedHere: 'changed here',
+    optForce: 'also overwrite copies changed in the prototype using it',
+    keptHint: '  {files}: skipped because they were changed in this prototype. Move the changes to design system "{ds}", then: prototyper ds sync {id} --force',
     linkAdded: 'CSS link added to {file}',
     linkPresent: '{file} already loads the design system CSS',
     linkSkippedNote: 'CSS link not added: {note}',
@@ -150,10 +162,15 @@ const t = defineMessages({
 });
 
 const copyLabel = (a: DsCopyAction): string =>
-  a === 'created' ? t('copyCreated') : a === 'updated' ? t('copyUpdated') : a === 'unchanged' ? t('copyUnchanged') : t('sourceMissing');
+  a === 'created' ? t('copyCreated') : a === 'updated' ? t('copyUpdated') : a === 'unchanged' ? t('copyUnchanged') : a === 'kept' ? t('copyKept') : t('sourceMissing');
 
 const stateLabel = (s: DsFileState): string =>
-  s === 'ok' ? t('stateOk') : s === 'outdated' ? t('stateOutdated') : s === 'missing' ? t('stateMissing') : t('sourceMissing');
+  s === 'ok' ? t('stateOk') : s === 'outdated' ? t('stateOutdated') : s === 'missing' ? t('stateMissing')
+    : s === 'modified' ? t('stateModified') : s === 'conflict' ? t('stateConflict') : t('sourceMissing');
+
+/** Ringkasan status pemakai untuk daftar: diubah di sini > perlu sync > terbaru. */
+const consumerLabel = (c: { outdated: boolean; changedHere: boolean }): string =>
+  c.changedHere ? t('changedHere') : c.outdated ? t('needsSync') : t('upToDate');
 
 export function describeLink(l: DsLinkResult): string {
   if (l.action === 'added') return t('linkAdded', { file: l.file });
@@ -192,7 +209,7 @@ export function registerDesignSystemCommands(program: Command, act: Act): void {
           console.log(`${d.id}  ${d.name}  (${d.path})`);
           console.log(`${t('files', { files: d.files.join(', ') })}${d.missing.length ? t('filesMissing', { files: d.missing.join(', ') }) : ''}`);
           if (!d.consumers.length) console.log(t('notUsedYet'));
-          for (const c of d.consumers) console.log(`  · ${c.id}  ${c.dir}/  ${c.outdated ? t('needsSync') : t('upToDate')}`);
+          for (const c of d.consumers) console.log(`  · ${c.id}  ${c.dir}/  ${consumerLabel(c)}`);
         }
       }),
     );
@@ -201,12 +218,14 @@ export function registerDesignSystemCommands(program: Command, act: Act): void {
     .description(t('useDesc'))
     .option('--dir <folder>', t('optDir'))
     .option('--no-link', t('optNoLink'))
+    .option('--force', t('optForce'))
     .action(
       act(async (ctx, [id, dsId], cmd) => {
-        const o = cmd.opts<{ dir?: string; link: boolean }>();
+        const o = cmd.opts<{ dir?: string; link: boolean; force?: boolean }>();
         const r = await useDesignSystem(ctx.registry, id ?? '', dsId ?? '', {
           home: ctx.config.home,
           link: o.link,
+          force: o.force === true,
           ...(o.dir ? { dir: o.dir } : {}),
         });
         if (ctx.json) return printJson(r);
@@ -219,9 +238,10 @@ export function registerDesignSystemCommands(program: Command, act: Act): void {
 
   ds.command('sync [id]')
     .description(t('syncDesc'))
+    .option('--force', t('optForce'))
     .action(
-      act(async (ctx, [id]) => {
-        const results = await syncDesignSystem(ctx.registry, id);
+      act(async (ctx, [id], cmd) => {
+        const results = await syncDesignSystem(ctx.registry, id, { force: cmd.opts<{ force?: boolean }>().force === true });
         if (ctx.json) return printJson(results);
         if (!results.length) console.log(t('noConsumers'));
         for (const r of results) {
@@ -232,6 +252,8 @@ export function registerDesignSystemCommands(program: Command, act: Act): void {
           const changed = r.files.filter((f) => f.action === 'created' || f.action === 'updated');
           console.log(`${changed.length ? '✓' : '·'} ${r.id} ← ${r.designSystem}: ${changed.length ? changed.map((f) => f.file).join(', ') : t('alreadyUpToDate')}`);
           for (const f of r.files.filter((x) => x.action === 'source-missing')) console.log(`  ${f.file}: ${copyLabel(f.action)}`);
+          const kept = r.files.filter((x) => x.action === 'kept');
+          if (kept.length) console.log(t('keptHint', { files: kept.map((f) => f.file).join(', '), ds: r.designSystem, id: r.id }));
         }
         if (results.some((r) => r.error)) process.exitCode = 1;
       }),
@@ -262,7 +284,7 @@ export function registerDesignSystemCommands(program: Command, act: Act): void {
           console.log(use ? t('usesUnregistered', { id: p.id, ds: use }) : t('noDesignSystem', { id: p.id }));
           return;
         }
-        console.log(t('usesStatus', { id: c.id, ds: c.use, dir: c.dir, state: c.outdated ? t('needsSync') : t('upToDate') }));
+        console.log(t('usesStatus', { id: c.id, ds: c.use, dir: c.dir, state: consumerLabel(c) }));
         for (const f of c.files) console.log(`  ${f.file}: ${stateLabel(f.state)}`);
       }),
     );

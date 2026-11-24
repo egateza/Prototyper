@@ -188,6 +188,27 @@ const anchorSchema = z.object({
 });
 export type CommentAnchor = z.output<typeof anchorSchema>;
 
+/**
+ * Usulan perubahan API dari prototype pemakai (komentar di API Spec, `prototyper api propose`).
+ * Diisi Prototyper sendiri (apiproposals.ts), tidak lewat route komentar biasa.
+ */
+const proposalSchema = z.object({
+  /** Id prototype peminta. */
+  from: z.string(),
+  /** Endpoint yang diminta/diubah, mis. "GET" + "/produk/{id}/stok". */
+  method: z.string().optional(),
+  path: z.string().optional(),
+  /** Operasi yang sudah ada di spec (bila usulan mengubah operasi itu). */
+  operationId: z.string().optional(),
+  /** id celah (`.prototyper/api-gaps.json` peminta) asal usulan. */
+  gap: z.string().optional(),
+});
+export type CommentProposal = z.output<typeof proposalSchema>;
+
+/** Komentar pemberitahuan di prototype peminta setelah usulannya ditutup di API Spec. */
+const proposalResultSchema = z.object({ spec: z.string(), comment: z.string() });
+export type CommentProposalResult = z.output<typeof proposalResultSchema>;
+
 const commentSchema = z.preprocess(
   withRole,
   z.object({
@@ -214,6 +235,8 @@ const commentSchema = z.preprocess(
     deviceId: z.string().optional(),
     /** Nomor balasan terbesar yang pernah dipakai (diisi saat balasan dihapus, agar id tidak dipakai ulang). */
     replySeq: z.number().int().min(0).optional(),
+    proposal: proposalSchema.optional(),
+    proposalResult: proposalResultSchema.optional(),
   }),
 );
 
@@ -744,7 +767,17 @@ function mutate(dir: string, fn: (data: CommentsFile, now: string) => StoredComm
 
 export async function addComment(
   dir: string,
-  input: { text: unknown; page?: unknown; author?: unknown; role?: unknown; anchor?: unknown; attachments?: unknown },
+  input: {
+    text: unknown;
+    page?: unknown;
+    author?: unknown;
+    role?: unknown;
+    anchor?: unknown;
+    attachments?: unknown;
+    /** Hanya dari kode Prototyper (apiproposals.ts), bukan dari body request. */
+    proposal?: CommentProposal;
+    proposalResult?: CommentProposalResult;
+  },
   def: Source = USER_SOURCE,
 ): Promise<Comment> {
   const page = normalizePage(input.page);
@@ -770,6 +803,8 @@ export async function addComment(
       ...(anchor ? { anchor } : {}),
       ...(attachments.length ? { attachments } : {}),
       ...deviceOf(src),
+      ...(input.proposal ? { proposal: input.proposal } : {}),
+      ...(input.proposalResult ? { proposalResult: input.proposalResult } : {}),
     };
     data.comments.push(c);
     return c;

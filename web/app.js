@@ -283,7 +283,7 @@ function sideDsHtml(p) {
   }
   if (d.use) {
     const c = ds.list?.find((x) => x.id === d.use)?.consumers.find((x) => x.id === p.id);
-    return `<span class="ds-mark${c?.outdated ? ' stale' : ''}" title="${t(c?.outdated ? 'dsUsesStale' : 'dsUses', { id: esc(d.use) })}">◇</span>`;
+    return `<span class="ds-mark${c?.outdated || c?.changedHere ? ' stale' : ''}" title="${t(c?.changedHere ? 'copyChangedHereTitle' : c?.outdated ? 'dsUsesStale' : 'dsUses', { id: esc(d.use) })}">◇</span>`;
   }
   return `<span class="ds-mark" title="${t('dsOwnTitle', { paths: esc(d.local.join(', ')) })}">◆</span>`;
 }
@@ -506,6 +506,7 @@ function infoHtml(p) {
     ...(!isSpec(p) || p.manifest?.designSystem ? [[t('designSystem'), dsRowHtml(p)]] : []),
     ...(!isDs(p) || p.manifest?.apiSpec ? [[t('apiSpec'), specRowHtml(p)]] : []),
     ...(p.manifest?.apiSpec ? [[t('specEndpoints'), specOpsHtml(p)]] : []),
+    ...(p.manifest?.apiSpec?.use || p.manifest?.apiSpec?.source || p.manifest?.apiSpec?.local ? [[t('specProposalsRow'), specProposalsHtml(p)]] : []),
   ];
   const editBtn = LOCAL
     ? `<button type="button" class="btn sm ${p.valid ? 'ghost' : 'primary'}" data-act="edit-manifest" data-id="${esc(p.id)}">${p.valid ? t('edit') : t('fixManifest')}</button>`
@@ -698,7 +699,7 @@ function renderLogTabs(p) {
 function renderMockLog() {
   const p = byId(ui.selected);
   const base = mockBase(p);
-  const bad = mockv.rows.filter((e) => e.match !== 'ok').length;
+  const bad = mockv.rows.filter((e) => e.match !== 'ok' || e.unknown).length;
   const count = $('#mock-count');
   if (count) {
     count.textContent = mockv.rows.length ? String(mockv.rows.length) : '';
@@ -713,8 +714,9 @@ function renderMockLog() {
   const rows = mockv.rows.map((e) => {
     const d = new Date(e.ts);
     const ts = Number.isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 8);
-    const cls = e.match !== 'ok' ? 'gap' : e.status >= 400 ? 'err' : '';
-    return `<div class="mrow ${cls}" title="${esc(e.route ?? '')}"><span class="ts">${ts}</span><b class="m">${esc(e.method)}</b><span class="st">${e.status}</span><span class="u">${esc(e.url)}</span><span class="n">${e.match !== 'ok' ? '⚠ ' : ''}${esc(note(e))}${e.warning ? ` — ⚠ ${esc(e.warning)}` : ''}</span><span class="ms">${e.ms} ms</span></div>`;
+    const cls = e.match !== 'ok' || e.unknown ? 'gap' : e.status >= 400 ? 'err' : '';
+    const unk = e.unknown ? ` — ⚠ ${esc(t('mockUnknown', { list: [...e.unknown.params.map((x) => `?${x}`), ...e.unknown.fields].join(', ') }))}` : '';
+    return `<div class="mrow ${cls}" title="${esc(e.route ?? '')}"><span class="ts">${ts}</span><b class="m">${esc(e.method)}</b><span class="st">${e.status}</span><span class="u">${esc(e.url)}</span><span class="n">${e.match !== 'ok' ? '⚠ ' : ''}${esc(note(e))}${unk}${e.warning ? ` — ⚠ ${esc(e.warning)}` : ''}</span><span class="ms">${e.ms} ms</span></div>`;
   }).join('');
   box.innerHTML = `<div class="mock-hint">${t('mockHint', { base: `<code>${esc(base)}/…</code>` })}</div>${rows || `<div class="mock-empty">${t('mockEmpty', { base: esc(base) })}</div>`}`;
   if (atBottom) box.scrollTop = box.scrollHeight;
@@ -903,9 +905,13 @@ document.addEventListener('click', (e) => {
     case 'ds-use': return p && openDsDialog(p);
     case 'ds-detach': return p && dsDetach(p);
     case 'spec-sync': return p && specSync(p);
+    case 'spec-sync-force': return p && syncForce(p, 'spec');
+    case 'ds-sync-force': return p && syncForce(p, 'ds');
     case 'spec-use': return p && openSpecDialog(p);
     case 'spec-detach': return p && specDetach(p);
     case 'spec-docs': return p && specDocs(p);
+    case 'spec-propose': return p && openProposeDialog(p, el.dataset.gap);
+    case 'gap-ignore': return p && ignoreGap(p, el.dataset.gap);
     case 'add': return openAdd();
     case 'new': return openNew();
     case 'agent-run': return runAgent();
@@ -1645,6 +1651,19 @@ function collapsedSummary(c) {
     </button>`;
 }
 
+/** Penanda komentar usulan API (di API Spec) atau hasil usulan (di prototype peminta); klik = buka prototype lawannya. */
+function proposalChipHtml(c) {
+  if (c.proposal) {
+    const ep = proposalEndpoint(c.proposal);
+    return `<button type="button" class="cm-anchor-chip cm-prop-chip" data-act="select" data-id="${esc(c.proposal.from)}" title="${t('cmProposalFromTitle', { from: esc(c.proposal.from) })}">⇄<span>${t('cmProposalFrom', { from: esc(c.proposal.from) })}${ep ? ` · ${esc(ep)}` : ''}</span></button>`;
+  }
+  if (c.proposalResult) {
+    const r = c.proposalResult;
+    return `<button type="button" class="cm-anchor-chip cm-prop-chip" data-act="select" data-id="${esc(r.spec)}" title="${t('cmProposalResultTitle', { spec: esc(r.spec) })}">⇄<span>${t('cmProposalResult', { comment: esc(r.comment), spec: esc(r.spec) })}</span></button>`;
+  }
+  return '';
+}
+
 function commentHtml(c) {
   const collapsed = isCollapsed(c);
   const working = isWorking(c);
@@ -1677,6 +1696,7 @@ function commentHtml(c) {
   const body = editing ? editFormHtml(c.id, null, c.text) : `${textHtml(c.text)}${editedHtml(c)}`;
   return `<article class="${cls}" data-cid="${esc(c.id)}">${head}
     ${c.anchor ? `<button type="button" class="cm-anchor-chip" data-act="cm-focus" data-cid="${esc(c.id)}" title="${esc(c.anchor.selector)}">${ICON.pick}<span>${esc(anchorLabel(c.anchor))}</span></button>` : ''}
+    ${proposalChipHtml(c)}
     ${body}
     ${attachmentsHtml(c.attachments)}
     ${c.replies.map((r) => replyHtml(c, r)).join('')}
@@ -1861,8 +1881,10 @@ async function commentAction(kind, cid) {
       if (cm.editing === cid) cm.editing = null;
       toast(t('deletedToast', { id: cid }));
     } else {
-      await api('POST', `${base}/${kind}`);
+      const r = await api('POST', `${base}/${kind}`);
       toast(kind === 'resolve' ? t('resolvedToast', { id: cid }) : t('reopenedToast', { id: cid }));
+      // Usulan API yang ditutup: prototype peminta diberi komentar (lihat src/core/apiproposals.ts).
+      if (r?.proposalNotice) toast(t('proposalNotified', { id: r.proposalNotice.prototype, comment: r.proposalNotice.comment }));
     }
   } catch (err) {
     toast(err.message, true);
@@ -2600,8 +2622,9 @@ function dsRowHtml(p) {
     const info = ds.list?.find((x) => x.id === p.id);
     if (!info) return `<span class="type-tag ds">${t('dsTag')}</span>`;
     const stale = info.consumers.filter((c) => c.outdated).length;
+    const here = info.consumers.filter((c) => c.changedHere);
     const users = info.consumers.length
-      ? `${t('dsUsedBy', { n: info.consumers.length })}${stale ? ` · <span class="ds-stale">${t('dsNeedSyncCount', { n: stale })}</span>` : ''}`
+      ? `${t('dsUsedBy', { n: info.consumers.length })}${stale ? ` · <span class="ds-stale">${t('dsNeedSyncCount', { n: stale })}</span>` : ''}${here.length ? ` · <span class="ds-stale" title="${esc(here.map((c) => c.id).join(', '))}">${t('copyChangedCount', { n: here.length })}</span>` : ''}`
       : `<span class="muted">${t('dsUnused')}</span>`;
     const missing = info.missing.length ? `<br><span class="ds-stale">${t('dsFilesMissing', { files: esc(info.missing.join(', ')) })}</span>` : '';
     return `<span class="type-tag ds">${t('dsTag')}</span> ${users}${info.consumers.length ? b('ds-sync', t('dsSyncBtn'), t('dsSyncAllTitle', { id: p.id }), ICON.restart) : ''}${missing}`;
@@ -2612,8 +2635,12 @@ function dsRowHtml(p) {
     const name = info
       ? `<button type="button" class="ds-link" data-act="select" data-id="${esc(d.use)}" title="${t('dsOpen')}">${esc(info.name)}</button>`
       : `<code>${esc(d.use)}</code>${ds.list ? ` <span class="ds-stale">${t('dsNotRegistered')}</span>` : ''}`;
-    const state = c ? (c.outdated ? ` · <span class="ds-stale">${t('dsNeedsSync')}</span>` : ` · <span class="muted">${t('dsUpToDate')}</span>`) : '';
-    return `${name} <span class="mono muted">${esc(d.dir ?? 'design-system')}/</span>${state}${c ? b('ds-sync', t('syncInstr'), t('dsSyncOneTitle', { id: p.id }), ICON.restart) : ''}${b('ds-use', t('dsChange'), t('dsChangeSharedTitle'))}${b('ds-detach', t('dsDetach'), t('dsDetachSharedTitle'))}`;
+    const changed = c?.changedHere ? c.files.filter((f) => f.state === 'modified' || f.state === 'conflict').map((f) => f.file) : [];
+    const state = !c ? '' : c.changedHere
+      ? ` · <span class="ds-stale" title="${esc(t('copyChangedHereFiles', { files: changed.join(', ') }))}">${t(c.state === 'conflict' ? 'copyConflict' : 'copyChangedHere')}</span>`
+      : c.outdated ? ` · <span class="ds-stale">${t('dsNeedsSync')}</span>` : ` · <span class="muted">${t('dsUpToDate')}</span>`;
+    const force = c?.changedHere ? b('ds-sync-force', t('copyOverwrite'), t('copyOverwriteTitle', { id: d.use })) : '';
+    return `${name} <span class="mono muted">${esc(d.dir ?? 'design-system')}/</span>${state}${c ? b('ds-sync', t('syncInstr'), t('dsSyncOneTitle', { id: p.id }), ICON.restart) : ''}${force}${b('ds-use', t('dsChange'), t('dsChangeSharedTitle'))}${b('ds-detach', t('dsDetach'), t('dsDetachSharedTitle'))}`;
   }
   if (d?.local) {
     const info = ds.locals?.find((x) => x.id === p.id);
@@ -2633,15 +2660,24 @@ async function dsAction(p, fn) {
     await refresh(true);
   }
 }
-function dsSync(p) {
+function dsSync(p, force = false) {
   return dsAction(p, async () => {
-    const { results } = await api('POST', `/api/prototypes/${enc(p.id)}/design-system/sync`);
+    const { results } = await api('POST', `/api/prototypes/${enc(p.id)}/design-system/sync`, force ? { force: true } : undefined);
     const failed = results.filter((r) => r.error);
     const changed = results.filter((r) => r.files.some((f) => f.action === 'created' || f.action === 'updated'));
+    const kept = results.filter((r) => r.files.some((f) => f.action === 'kept'));
     if (failed.length) toast(t('dsSyncFailed', { list: failed.map((r) => `${r.id} (${r.error})`).join(', ') }), true);
     else if (!results.length) toast(t('dsNoConsumers'));
     else toast(changed.length ? t('dsSyncedTo', { ids: changed.map((r) => r.id).join(', ') }) : t('dsAllCopiesUpToDate'));
+    if (kept.length) toast(t('copyKeptToast', { ids: kept.map((r) => r.id).join(', ') }), true);
   });
+}
+/** Timpa salinan yang diubah di prototype ini dengan isi sumber (setelah konfirmasi). */
+async function syncForce(p, kind) {
+  const src = kind === 'ds' ? p.manifest?.designSystem?.use : p.manifest?.apiSpec?.use;
+  const ok = await confirmDialog({ title: t('copyOverwriteConfirmTitle', { name: p.name }), body: t('copyOverwriteConfirmBody', { id: src }), ok: t('copyOverwrite') });
+  if (!ok) return;
+  return kind === 'ds' ? dsSync(p, true) : specSync(p, true);
 }
 async function dsDetach(p) {
   const d = p.manifest?.designSystem ?? {};
@@ -2766,8 +2802,14 @@ async function loadApiSpecs() {
 function loadSpecOps(id) {
   const running = spec.loading.get(id);
   if (running) return running;
-  const job = api('GET', `/api/prototypes/${enc(id)}/api-spec`)
-    .then((r) => { spec.ops[id] = r; }, (err) => { spec.ops[id] = { spec: null, error: err.message }; })
+  // Usulan & celah (tahap dua arah) dimuat bersama; prototype tanpa usulan (spec sendiri) → null.
+  const job = Promise.all([
+    api('GET', `/api/prototypes/${enc(id)}/api-spec`),
+    api('GET', `/api/prototypes/${enc(id)}/api-spec/proposals`).catch(() => null),
+    api('GET', `/api/prototypes/${enc(id)}/api-spec/gaps`).catch(() => null),
+  ])
+    .then(([r, pr, g]) => { spec.ops[id] = { ...r, proposals: pr?.proposals ?? null, gaps: g?.gaps ?? null }; },
+      (err) => { spec.ops[id] = { spec: null, error: err.message }; })
     .finally(() => spec.loading.delete(id));
   spec.loading.set(id, job);
   return job;
@@ -2786,7 +2828,7 @@ function sideSpecHtml(p) {
   }
   if (a.use) {
     const c = specConsumer(p);
-    return `<span class="ds-mark spec${c?.outdated ? ' stale' : ''}" title="${t(c?.outdated ? 'specUsesStale' : 'specUses', { id: esc(a.use) })}">⇄</span>`;
+    return `<span class="ds-mark spec${c?.outdated || c?.changedHere ? ' stale' : ''}" title="${t(c?.changedHere ? 'copyChangedHereTitle' : c?.outdated ? 'specUsesStale' : 'specUses', { id: esc(a.use) })}">⇄</span>`;
   }
   return `<span class="ds-mark spec" title="${t('specOwnTitle', { file: esc(a.local) })}">⇄</span>`;
 }
@@ -2805,7 +2847,12 @@ function specRowHtml(p) {
       ? `${t('dsUsedBy', { n: info.consumers.length })}${stale ? ` · <span class="ds-stale">${t('dsNeedSyncCount', { n: stale })}</span>` : ''}`
       : `<span class="muted">${t('specUnused')}</span>`;
     const docs = info.docsOutdated ? `<br><span class="ds-stale">${t('specDocsOutdated')}</span>${b('spec-docs', t('specDocsUpdate'), t('specDocsUpdateTitle'), ICON.restart)}` : '';
-    return `${tag} <span class="mono muted">${esc(info.file)}</span> · ${users}${info.consumers.length ? b('spec-sync', t('dsSyncBtn'), t('specSyncAllTitle', { id: p.id }), ICON.restart) : ''}${docs}`;
+    const here = info.consumers.filter((c) => c.changedHere);
+    const changedN = here.length ? ` · <span class="ds-stale" title="${esc(here.map((c) => c.id).join(', '))}">${t('copyChangedCount', { n: here.length })}</span>` : '';
+    const props = info.proposals?.open ? ` · <span class="spec-prop-n${info.proposals.waitingUser ? ' wait' : ''}">${t('specProposalsOpen', { n: info.proposals.open })}</span>` : '';
+    const gapN = info.consumers.reduce((n, c) => n + (c.gaps ?? 0), 0);
+    const gaps = gapN ? ` · <span class="ds-stale" title="${t('specGapsTitle')}">⚠ ${t('specGapsCount', { n: gapN })}</span>` : '';
+    return `${tag} <span class="mono muted">${esc(info.file)}</span> · ${users}${changedN}${props}${gaps}${info.consumers.length ? b('spec-sync', t('dsSyncBtn'), t('specSyncAllTitle', { id: p.id }), ICON.restart) : ''}${docs}`;
   }
   if (a?.use) {
     const info = spec.list?.find((x) => x.id === a.use);
@@ -2814,12 +2861,15 @@ function specRowHtml(p) {
       ? `<button type="button" class="ds-link" data-act="select" data-id="${esc(a.use)}" title="${t('specOpen')}">${esc(info.name)}</button>`
       : `<code>${esc(a.use)}</code>${spec.list ? ` <span class="ds-stale">${t('specNotRegistered')}</span>` : ''}`;
     const state = !c ? '' : c.state === 'source-missing' ? ` · <span class="ds-stale">${t('specSourceMissing')}</span>`
-      : c.outdated ? ` · <span class="ds-stale">${t('dsNeedsSync')}</span>` : ` · <span class="muted">${t('dsUpToDate')}</span>`;
-    return `${name} <span class="mono muted">${esc(c?.file ?? `${a.dir ?? 'api'}/`)}</span>${state}${c ? b('spec-sync', t('syncInstr'), t('specSyncOneTitle', { id: p.id }), ICON.restart) : ''}${b('spec-use', t('dsChange'), t('specChangeTitle'))}${b('spec-detach', t('dsDetach'), t('specDetachSharedTitle'))}`;
+      : c.changedHere ? ` · <span class="ds-stale" title="${t('specChangedHereTitle')}">${t(c.state === 'conflict' ? 'copyConflict' : 'copyChangedHere')}</span>${b('spec-sync-force', t('copyOverwrite'), t('copyOverwriteTitle', { id: a.use }))}`
+        : c.outdated ? ` · <span class="ds-stale">${t('dsNeedsSync')}</span>` : ` · <span class="muted">${t('dsUpToDate')}</span>`;
+    const gaps = c?.gaps ? ` · <span class="ds-stale" title="${t('specGapsTitle')}">⚠ ${t('specGapsCount', { n: c.gaps })}</span>` : '';
+    return `${name} <span class="mono muted">${esc(c?.file ?? `${a.dir ?? 'api'}/`)}</span>${state}${gaps}${c ? b('spec-sync', t('syncInstr'), t('specSyncOneTitle', { id: p.id }), ICON.restart) : ''}${info ? b('spec-propose', t('specProposeBtn'), t('specProposeTitle', { id: a.use })) : ''}${b('spec-use', t('dsChange'), t('specChangeTitle'))}${b('spec-detach', t('dsDetach'), t('specDetachSharedTitle'))}`;
   }
   if (a?.local) {
     const info = spec.locals?.find((x) => x.id === p.id);
-    const st = info && !info.exists ? ` <span class="ds-stale">${t('notFound')}</span>` : '';
+    const st = (info && !info.exists ? ` <span class="ds-stale">${t('notFound')}</span>` : '')
+      + (info?.gaps ? ` · <span class="ds-stale" title="${t('specGapsTitle')}">⚠ ${t('specGapsCount', { n: info.gaps })}</span>` : '');
     return `<span class="muted">${t('dsOwnLabel')}</span> <span class="mono">${esc(a.local)}</span>${st}${b('spec-use', t('dsChange'), t('specChangeTitle'))}${b('spec-detach', t('dsDetach'), t('specDetachLocalTitle'))}`;
   }
   return `<span class="muted">—</span>${p.valid ? b('spec-use', t('dsSetUp'), t('specSetUpTitle')) : ''}`;
@@ -2840,6 +2890,102 @@ function specOpsHtml(p) {
   const head = t('specOpsSummary', { n: ops.length, title: esc(r.spec.title), version: r.spec.version ? ` v${esc(r.spec.version)}` : '' });
   return `<details class="spec-ops" data-id="${esc(p.id)}"${spec.open.has(p.id) ? ' open' : ''}><summary>${head}</summary><ul>${items}</ul></details>`;
 }
+/** Label celah: "GET /produk/{id}", "+ ?q", "+ {diskon}". Sama dengan gapLabel di src/core/apigaps.ts. */
+function gapLabel(g) {
+  const head = `${g.method} ${g.path}`;
+  if (g.kind === 'unknown-param') return `${head} ?${g.names.join(', ?')}`;
+  if (g.kind === 'unknown-field') return `${head} {${g.names.join(', ')}}`;
+  return head;
+}
+const proposalEndpoint = (pr) => [pr.method, pr.path].filter(Boolean).join(' ') || pr.operationId || '';
+
+/**
+ * Dua arah prototype ↔ API Spec: celah dari mock (request yang tidak cocok spec) dan usulan ke API
+ * Spec (komentar `proposal` di API Spec). Pemakai melihat usulannya sendiri; API Spec melihat usulan
+ * dan celah semua pemakainya.
+ */
+function specProposalsHtml(p) {
+  const r = spec.ops[p.id];
+  if (r === undefined) return `<span class="muted">${t('loading')}</span>`; // dimuat oleh specOpsHtml
+  const src = isSpec(p);
+  const use = p.manifest?.apiSpec?.use;
+  const gaps = (r.gaps ?? []).filter((g) => g.status === 'open');
+  const props = (r.proposals ?? []).slice().reverse();
+  const gapItems = gaps.slice(0, 10).map((g) => {
+    const acts = use && LOCAL
+      ? ` <button type="button" class="btn sm ghost" data-act="spec-propose" data-id="${esc(p.id)}" data-gap="${esc(g.id)}" title="${t('specProposeGapTitle')}">${t('specProposeGap')}</button><button type="button" class="btn sm ghost" data-act="gap-ignore" data-id="${esc(p.id)}" data-gap="${esc(g.id)}">${t('specGapIgnore')}</button>`
+      : '';
+    const from = src && g.from ? `<button type="button" class="ds-link" data-act="select" data-id="${esc(g.from)}">${esc(g.from)}</button> ` : '';
+    return `<li title="${esc(g.sample)}"><code class="pid">${esc(g.id)}</code>${from}<code>${esc(gapLabel(g))}</code><span class="muted">${g.count}×</span>${acts}</li>`;
+  }).join('');
+  const propItems = props.slice(0, 10).map((c) => {
+    const st = c.status === 'resolved' ? ['done', t('specPropDone')] : c.waitingFor === 'user' ? ['user', t('specPropWaitUser')] : ['agent', t('specPropWaitAgent')];
+    const ep = proposalEndpoint(c.proposal);
+    const link = src
+      ? `<button type="button" class="ds-link" data-act="select" data-id="${esc(c.proposal.from)}" title="${t('specPropOpenFrom')}">${esc(c.proposal.from)}</button>`
+      : `<button type="button" class="ds-link" data-act="select" data-id="${esc(use)}" title="${t('specPropOpenSpec')}">${esc(use)}</button>`;
+    return `<li><code class="pid">${esc(c.id)}</code><span class="cm-wait prop-st ${st[0]}">${st[1]}</span>${link}${ep ? `<code>${esc(ep)}</code>` : ''}<span class="muted prop-text">${esc(snippet(markdownToPlain(c.text), 120))}</span></li>`;
+  }).join('');
+  if (!gapItems && !propItems) {
+    if (p.manifest?.apiSpec?.local) return `<span class="muted">${t('specNoGapsLocal')}</span>`;
+    return `<span class="muted">${src ? t('specNoProposalsSpec') : t('specNoProposalsUse')}</span>`;
+  }
+  return `${gapItems ? `<div class="spec-props-h">${t('specGapsHead', { n: gaps.length })}</div><ul class="spec-props">${gapItems}</ul>` : ''}`
+    + `${propItems ? `<div class="spec-props-h">${t('specProposalsHead', { n: props.length })}</div><ul class="spec-props">${propItems}</ul>` : ''}`;
+}
+
+// ---------- Ajukan ke API Spec (dialog) ----------
+const prop = { for: null };
+function openProposeDialog(p, gapId = '') {
+  if (!LOCAL) return toast(RO_TITLE, true);
+  const use = p.manifest?.apiSpec?.use;
+  if (!use) return;
+  prop.for = p.id;
+  $('#prop-form').reset();
+  $('#prop-err').hidden = true;
+  $('#prop-sub').textContent = t('proposeSub', { name: p.name, spec: use });
+  const gaps = (spec.ops[p.id]?.gaps ?? []).filter((g) => g.status === 'open');
+  $('#prop-gap').innerHTML = `<option value="">${t('proposeGapNone')}</option>${gaps.map((g) => `<option value="${esc(g.id)}">${esc(g.id)} · ${esc(gapLabel(g))} (${g.count}×)</option>`).join('')}`;
+  $('#prop-gap').value = gaps.some((g) => g.id === gapId) ? gapId : '';
+  $('#prop-gap-row').hidden = !gaps.length;
+  $('#dlg-propose').showModal();
+  $('#prop-text').focus();
+}
+$('#prop-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const p = byId(prop.for);
+  if (!p) return $('#dlg-propose').close();
+  const body = { text: $('#prop-text').value.trim(), endpoint: $('#prop-endpoint').value.trim(), gap: $('#prop-gap').value };
+  const err = $('#prop-err');
+  err.hidden = true;
+  if (!body.text && !body.gap) {
+    err.textContent = t('proposeNeedText');
+    err.hidden = false;
+    return;
+  }
+  const go = $('#prop-go');
+  go.disabled = true;
+  try {
+    const r = await api('POST', `/api/prototypes/${enc(p.id)}/api-spec/propose`, body);
+    $('#dlg-propose').close();
+    toast(t('specProposed', { comment: r.comment.id, spec: r.apiSpec }));
+    spec.ops = {};
+    await loadApiSpecs();
+    refresh(true);
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.hidden = false;
+  } finally {
+    go.disabled = false;
+  }
+});
+async function ignoreGap(p, gid) {
+  return specAction(p, async () => {
+    await api('PATCH', `/api/prototypes/${enc(p.id)}/api-spec/gaps/${enc(gid)}`, { status: 'ignored' });
+    toast(t('specGapIgnored', { gap: gid }));
+  });
+}
+
 // Ingat buka/tutup daftar endpoint agar tidak tertutup lagi saat panel diperbarui.
 document.addEventListener('toggle', (e) => {
   const d = e.target;
@@ -2859,14 +3005,16 @@ async function specAction(p, fn) {
     await refresh(true);
   }
 }
-function specSync(p) {
+function specSync(p, force = false) {
   return specAction(p, async () => {
-    const { results } = await api('POST', `/api/prototypes/${enc(p.id)}/api-spec/sync`);
+    const { results } = await api('POST', `/api/prototypes/${enc(p.id)}/api-spec/sync`, force ? { force: true } : undefined);
     const failed = results.filter((r) => r.error);
     const changed = results.filter((r) => r.action === 'created' || r.action === 'updated');
+    const kept = results.filter((r) => r.action === 'kept');
     if (failed.length) toast(t('dsSyncFailed', { list: failed.map((r) => `${r.id} (${r.error})`).join(', ') }), true);
     else if (!results.length) toast(t('specNoConsumers'));
     else toast(changed.length ? t('specSyncedTo', { ids: changed.map((r) => r.id).join(', ') }) : t('dsAllCopiesUpToDate'));
+    if (kept.length) toast(t('copyKeptToast', { ids: kept.map((r) => r.id).join(', ') }), true);
   });
 }
 function specDocs(p) {
@@ -2994,6 +3142,7 @@ $('#spec-form').addEventListener('submit', async (e) => {
   }
 });
 $$('#dlg-spec [data-close]').forEach((b) => b.addEventListener('click', () => $('#dlg-spec').close()));
+$$('#dlg-propose [data-close]').forEach((b) => b.addEventListener('click', () => $('#dlg-propose').close()));
 
 // ---------- Ekspor halaman (PNG / JPG / PDF) ----------
 // Dirender ulang oleh daemon dengan Edge/Chrome headless (GET /api/prototypes/:id/export) pada

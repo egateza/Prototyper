@@ -29,6 +29,9 @@ import {
   type SpecUseResult,
 } from '../../core/apispec.js';
 import type { MockEntry } from '../../core/apimock.js';
+import { clearGaps, listGaps, parseGapStatus, setGapStatus, type ApiGap, type GapFilter } from '../../core/apigaps.js';
+import { listProposals, proposeApiChange } from '../../core/apiproposals.js';
+import { requestSource } from './comments.js';
 import { AppError, errorMessage } from '../../core/errors.js';
 import { fileExists, isDirectory } from '../../core/fsutil.js';
 import { loadManifest, MANIFEST_FILE, parseManifest, writeManifest } from '../../core/manifest.js';
@@ -56,6 +59,8 @@ const t = defineMessages({
     dsBody: 'Body harus berisi { "id": "<id-desain-sistem>" } atau { "local": ["<path>"] }',
     specBody: 'Body harus berisi { "id": "<id-api-spec>" } atau { "local": "<file spec>" }',
     specLocal: '"local" harus berupa path file spec, mis. "docs/openapi.yaml"',
+    gapStatusFilter: 'status harus open, proposed, resolved, ignored, active, atau all',
+    gapsNoSpec: '"{id}" tidak punya spec untuk dicatat celahnya',
     exposedBody: 'Body harus berisi { "exposed": true | false }',
     notRunning: 'Prototype "{id}" belum berjalan. Jalankan dulu (Start / prototyper start {id}).',
     notDetected: 'Jenis prototype tidak terdeteksi otomatis (tidak ada index.html atau package.json dengan script dev/start).',
@@ -75,6 +80,8 @@ const t = defineMessages({
     dsBody: 'Body must contain { "id": "<design-system-id>" } or { "local": ["<path>"] }',
     specBody: 'Body must contain { "id": "<api-spec-id>" } or { "local": "<spec file>" }',
     specLocal: '"local" must be a spec file path, e.g. "docs/openapi.yaml"',
+    gapStatusFilter: 'status must be open, proposed, resolved, ignored, active, or all',
+    gapsNoSpec: '"{id}" has no spec to record gaps for',
     exposedBody: 'Body must contain { "exposed": true | false }',
     notRunning: 'Prototype "{id}" is not running. Start it first (Start / prototyper start {id}).',
     notDetected: 'The prototype type was not detected automatically (no index.html or package.json with a dev/start script).',
@@ -93,6 +100,12 @@ export interface RouteContext {
 
 type IdParams = { Params: { id: string } };
 type TailQuery = { Querystring: { tail?: string } };
+
+function parseGapFilter(v: string | undefined): GapFilter['status'] {
+  if (v === undefined || v === '') return 'active';
+  if (v === 'all' || v === 'active' || v === 'open' || v === 'proposed' || v === 'resolved' || v === 'ignored') return v;
+  throw new AppError('BAD_REQUEST', t('gapStatusFilter'));
+}
 
 function parseTail(v: string | undefined, def = 200): number {
   const n = v === undefined ? def : Number(v);
@@ -361,7 +374,10 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
   });
 
   // Salin ulang: id pemakai = prototype itu; id desain sistem = semua pemakainya.
-  app.post<IdParams>('/prototypes/:id/design-system/sync', async (req) => ({ results: await syncDesignSystem(registry, req.params.id) }));
+  // { "force": true } = timpa juga salinan yang diubah di prototype pemakai (lihat copybase.ts).
+  app.post<IdParams & { Body: { force?: unknown } | null }>('/prototypes/:id/design-system/sync', async (req) => ({
+    results: await syncDesignSystem(registry, req.params.id, { force: req.body?.force === true }),
+  }));
 
   // ---------- API Spec (lihat src/core/apispec.ts) ----------
   app.get('/api-specs', async () => ({
@@ -400,11 +416,62 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
   });
 
   // Salin ulang: id pemakai = prototype itu; id API Spec = semua pemakainya.
-  app.post<IdParams>('/prototypes/:id/api-spec/sync', async (req) => ({ results: await syncApiSpec(registry, req.params.id) }));
+  // { "force": true } = timpa juga salinan yang diubah di prototype pemakai (lihat copybase.ts).
+  app.post<IdParams & { Body: { force?: unknown } | null }>('/prototypes/:id/api-spec/sync', async (req) => ({
+    results: await syncApiSpec(registry, req.params.id, { force: req.body?.force === true }),
+  }));
 
   // Perbarui halaman docs API Spec (docs.js, docs.css) ke template versi ini: { "create"?: true }.
   app.post<IdParams & { Body: { create?: unknown } | null }>('/prototypes/:id/api-spec/docs', async (req) =>
     updateSpecDocs(registry, req.params.id, { create: req.body?.create === true }));
+
+  // ---------- Dua arah: celah & usulan (src/core/apigaps.ts, apiproposals.ts) ----------
+  // Celah yang dicatat mock: pemakai/spec sendiri = miliknya; API Spec = gabungan semua pemakainya.
+  app.get<IdParams & { Querystring: { status?: string } }>('/prototypes/:id/api-spec/gaps', async (req) => {
+    const p = await registry.require(req.params.id);
+    const status = parseGapFilter(req.query.status);
+    const a = p.manifest?.apiSpec;
+    if (a?.source) {
+      const gaps: Array<ApiGap & { from: string }> = [];
+      for (const c of await registry.list()) {
+        if (c.manifest?.apiSpec?.use !== p.id) continue;
+        for (const g of await listGaps(c.path, { status }).catch(() => [])) gaps.push({ ...g, from: c.id });
+      }
+      gaps.sort((x, y) => y.lastSeen.localeCompare(x.lastSeen));
+      return { id: p.id, role: 'source', gaps };
+    }
+    if (!a?.use && !a?.local) throw new AppError('BAD_REQUEST', t('gapsNoSpec', { id: p.id }));
+    return { id: p.id, role: a.use ? 'use' : 'local', gaps: await listGaps(p.path, { status }) };
+  });
+
+  // Ubah status satu celah: { "status": "ignored" | "open" }.
+  app.patch<{ Params: { id: string; gid: string }; Body: { status?: unknown } | null }>('/prototypes/:id/api-spec/gaps/:gid', async (req) => {
+    const p = await registry.require(req.params.id);
+    return setGapStatus(p.path, req.params.gid, p.id, parseGapStatus(req.body?.status));
+  });
+
+  app.delete<IdParams>('/prototypes/:id/api-spec/gaps', async (req) => {
+    const p = await registry.require(req.params.id);
+    return { id: p.id, cleared: await clearGaps(p.path) };
+  });
+
+  // Ajukan kebutuhan prototype pemakai ke API Spec-nya: { text, endpoint?, operationId?, gap? } → komentar di API Spec.
+  app.post<IdParams & { Body: { text?: unknown; endpoint?: unknown; operationId?: unknown; gap?: unknown } | null }>(
+    '/prototypes/:id/api-spec/propose',
+    async (req, reply) => {
+      const b = req.body ?? {};
+      const r = await proposeApiChange(registry, req.params.id, { text: b.text, endpoint: b.endpoint, operationId: b.operationId, gap: b.gap }, requestSource(req));
+      reply.code(201);
+      return r;
+    },
+  );
+
+  // Usulan yang diterima API Spec ini, atau yang diajukan prototype pemakai ini.
+  app.get<IdParams & { Querystring: { status?: string; archive?: string } }>('/prototypes/:id/api-spec/proposals', async (req) => {
+    const s = req.query.status;
+    const status = s === 'open' || s === 'resolved' ? s : 'all';
+    return listProposals(registry, req.params.id, { status, includeArchive: req.query.archive === '1' || req.query.archive === 'true' });
+  });
 
   // ---------- Mock API (src/core/apimock.ts) ----------
   // Konfigurasi mock + riwayat request terakhir. Mock dilayani server static prototype, bukan daemon.

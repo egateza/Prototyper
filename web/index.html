@@ -293,6 +293,36 @@
     </form>
   </dialog>
 
+  <!-- Dialog ajukan kebutuhan prototype ke API Spec (usulan = komentar di API Spec) -->
+  <dialog id="dlg-propose" class="small">
+    <form method="dialog" id="prop-form">
+      <div class="dlg-head">
+        <div>
+          <h2 data-i18n="proposeTitle">Ajukan ke API Spec</h2>
+          <p class="muted" id="prop-sub"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close aria-label="Tutup" data-i18n-aria-label="close">✕</button>
+      </div>
+      <label class="field">
+        <span data-i18n="proposeText">Apa yang dibutuhkan</span>
+        <textarea id="prop-text" rows="4" placeholder="mis. Halaman kasir perlu stok per gudang untuk setiap produk" data-i18n-placeholder="proposeTextPh"></textarea>
+      </label>
+      <div class="field">
+        <label for="prop-endpoint"><span data-i18n="proposeEndpoint">Endpoint</span> <small class="muted" data-i18n="proposeEndpointSub">(opsional, mis. GET /produk/{id}/stok)</small></label>
+        <input id="prop-endpoint" placeholder="GET /produk/{id}/stok" autocomplete="off" spellcheck="false">
+      </div>
+      <label class="field" id="prop-gap-row" hidden>
+        <span data-i18n="proposeGap">Dari celah mock</span>
+        <select id="prop-gap"></select>
+      </label>
+      <div id="prop-err" class="callout err" hidden></div>
+      <div class="dlg-foot">
+        <button type="button" class="btn ghost" data-close data-i18n="cancel">Batal</button>
+        <button type="submit" class="btn primary" id="prop-go" data-i18n="proposeSend">Ajukan</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Dialog ekspor halaman (PDF/PNG/JPG) -->
   <dialog id="dlg-export" class="small">
     <form method="dialog" id="ex-form">

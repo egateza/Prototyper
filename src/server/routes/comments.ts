@@ -22,6 +22,7 @@ import {
 } from '../../core/comments.js';
 import type { DeviceStore } from '../../core/devices.js';
 import type { AgentRunner } from '../../core/agent.js';
+import { notifyProposalResolved, specContext } from '../../core/apiproposals.js';
 import { AppError } from '../../core/errors.js';
 import type { Registry } from '../../core/registry.js';
 import { defineMessages } from '../../core/i18n.js';
@@ -104,9 +105,12 @@ export const commentRoutes: FastifyPluginAsync<{ registry: Registry; agent?: Age
   );
 
   // Konteks untuk agent: thread + komentar selesai terkait + keputusan dari DECISIONS.md.
-  app.get<CParams & { Querystring: { archive?: string } }>('/prototypes/:id/comments/:cid/context', async (req) =>
-    commentContext(await dirOf(req.params.id), req.params.cid, { includeArchive: flag(req.query.archive) }),
-  );
+  // Prototype yang punya spec mendapat juga `spec`: bagian spec yang dirujuk komentar (apiproposals.ts).
+  app.get<CParams & { Querystring: { archive?: string } }>('/prototypes/:id/comments/:cid/context', async (req) => {
+    const ctx = await commentContext(await dirOf(req.params.id), req.params.cid, { includeArchive: flag(req.query.archive) });
+    const spec = await specContext(registry, req.params.id, ctx.comment).catch(() => null);
+    return spec ? { ...ctx, spec } : ctx;
+  });
 
   app.post<Params & { Body: Body }>('/prototypes/:id/comments', async (req, reply) => {
     const b = req.body ?? {};
@@ -128,9 +132,12 @@ export const commentRoutes: FastifyPluginAsync<{ registry: Registry; agent?: Age
     return one(c);
   });
 
+  // Usulan API yang ditutup memberi tahu prototype peminta (komentar giliran agent di sana).
   app.post<CParams & { Body: Body }>('/prototypes/:id/comments/:cid/resolve', async (req) => {
     const b = req.body ?? {};
-    return one(await resolveComment(await dirOf(req.params.id), req.params.cid, { note: b.note, author: b.author }, requestSource(req)));
+    const c = await resolveComment(await dirOf(req.params.id), req.params.cid, { note: b.note, author: b.author }, requestSource(req));
+    const notice = c.proposal ? await notifyProposalResolved(registry, req.params.id, c).catch(() => null) : null;
+    return notice ? { ...one(c), proposalNotice: notice } : one(c);
   });
 
   app.post<CParams>('/prototypes/:id/comments/:cid/reopen', async (req) =>

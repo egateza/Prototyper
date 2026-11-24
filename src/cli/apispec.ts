@@ -16,6 +16,11 @@ import {
   type SpecCopyState,
 } from '../core/apispec.js';
 import type { MockEntry } from '../core/apimock.js';
+import { clearGaps, gapLabel, listGaps, setGapStatus, type ApiGap, type GapStatus } from '../core/apigaps.js';
+import { listProposals, proposalEndpoint, proposeApiChange } from '../core/apiproposals.js';
+import { AGENT_SOURCE, type Comment, type Source } from '../core/comments.js';
+import { AppError } from '../core/errors.js';
+import { resolveTextInput } from './comments.js';
 import type { Registry } from '../core/registry.js';
 import type { DaemonClient } from './client.js';
 import { printJson } from './output.js';
@@ -50,6 +55,12 @@ const t = defineMessages({
     stateOk: 'terbaru',
     stateOutdated: 'berbeda (perlu sync)',
     stateMissing: 'belum disalin (perlu sync)',
+    stateModified: 'diubah di prototype ini (sync tidak menimpanya)',
+    stateConflict: 'diubah di prototype ini, dan API Spec juga berubah',
+    copyKept: 'dilewati: salinan diubah di prototype ini',
+    changedHere: 'diubah di sini',
+    optForce: 'timpa juga salinan yang diubah di prototype pemakai',
+    keptHint: '  Salinan "{id}" diubah di prototype ini, jadi tidak ditimpa. Ajukan perubahannya: prototyper api propose {id} "…", lalu timpa: prototyper api sync {id} --force',
     agentInstructions: '  Petunjuk agent: {line}',
     apiDesc: 'API Spec: kontrak API (OpenAPI) yang dipakai bersama beberapa prototype',
     apiHelp: [
@@ -62,6 +73,9 @@ const t = defineMessages({
       '  prototyper api sync kasir-api                    # sebarkan perubahan ke semua pemakai',
       '  prototyper api local kasir docs/openapi.yaml     # prototype punya spec sendiri: catat lokasinya',
       '  prototyper api mock kasir-grosir                 # mock API: alamat & request terakhir',
+      '  prototyper api gaps kasir-grosir                 # request yang tidak cocok spec (celah)',
+      '  prototyper api propose kasir-grosir "Butuh stok per gudang" -e "GET /produk/{id}/stok"',
+      '  prototyper api proposals kasir-api               # usulan dari pemakai',
     ].join('\n'),
     listDesc: 'daftar API Spec beserta prototype pemakainya',
     noneYet: 'Belum ada API Spec. Buat dengan: prototyper new <id> -t api-spec',
@@ -127,6 +141,43 @@ const t = defineMessages({
     docsUpdated: 'diperbarui',
     docsUnchanged: 'sudah terbaru',
     docsSkipped: 'tidak ada (dilewati; pakai --create untuk membuat)',
+    gapsInList: 'celah {n}',
+    proposalsInList: '  Usulan open: {n}{wait}',
+    proposalsWait: ' ({n} menunggu pengguna)',
+    gapsDesc: 'celah antara prototype dan spec yang dicatat mock (endpoint/method/parameter/field yang tidak ada di spec); id API Spec = gabungan semua pemakainya',
+    optGapsAll: 'termasuk yang sudah diselesaikan/diabaikan',
+    optIgnore: 'abaikan celah ini (tidak perlu diajukan)',
+    optReopen: 'buka lagi celah ini',
+    optGapsClear: 'kosongkan semua celah prototype ini',
+    noGaps: 'Tidak ada celah: semua request mock cocok dengan spec.',
+    gapsCleared: '✓ {n} celah "{id}" dihapus.',
+    gapUpdated: '✓ {gap} sekarang {status}.',
+    gapsHint: 'Ajukan ke API Spec: prototyper api propose {id} --gap <id> ["penjelasan"]',
+    gapProposed: 'diajukan → {spec} {comment}',
+    kindNoRoute: 'endpoint tidak ada',
+    kindNoMethod: 'method tidak ada',
+    kindUnknownParam: 'parameter query tidak dikenal',
+    kindUnknownField: 'field body tidak dikenal',
+    proposeDesc: 'ajukan kebutuhan prototype (endpoint/field baru atau perubahan) ke API Spec yang dipakainya: jadi komentar di API Spec, giliran agent',
+    optFile: 'baca teks dari file (`-` = stdin); pakai untuk teks multi-baris',
+    optEndpoint: 'endpoint yang diminta, mis. "GET /produk/{id}/stok"',
+    optOperation: 'operationId yang sudah ada di spec dan ingin diubah',
+    optGap: 'ajukan celah dari mock (lihat: prototyper api gaps <id>)',
+    optAuthor: 'nama penulis',
+    optProposeRole: 'agent | user (default agent)',
+    proposed: '✓ Usulan {comment} dikirim ke API Spec "{spec}"{endpoint}.',
+    proposedNext: '  Tunggu keputusannya; saat ditutup, "{id}" mendapat komentar untuk api sync. Pantau: prototyper api proposals {id}',
+    proposalsDesc: 'usulan yang diajukan prototype ini ke API Spec-nya, atau usulan yang diterima API Spec ini',
+    optProposalsOpen: 'hanya yang masih open',
+    noProposalsYet: 'Belum ada usulan.',
+    proposalsHeaderSpec: 'Usulan untuk API Spec "{id}":',
+    proposalsHeaderUse: 'Usulan dari "{id}" ke API Spec "{spec}":',
+    fromLabel: 'dari {from}',
+    statusOpenWaitUser: 'open · menunggu pengguna',
+    statusOpenWaitAgent: 'open · menunggu agent',
+    statusResolved: 'selesai',
+    roleMustBe: '--role harus "user" atau "agent"',
+    whatProposal: 'usulan',
   },
   en: {
     copyCreated: 'copied',
@@ -136,6 +187,12 @@ const t = defineMessages({
     stateOk: 'up to date',
     stateOutdated: 'different (needs sync)',
     stateMissing: 'not copied yet (needs sync)',
+    stateModified: 'changed in this prototype (sync does not overwrite it)',
+    stateConflict: 'changed in this prototype, and the API Spec changed too',
+    copyKept: 'skipped: the copy was changed in this prototype',
+    changedHere: 'changed here',
+    optForce: 'also overwrite copies changed in the prototype using it',
+    keptHint: '  The copy in "{id}" was changed in that prototype, so it was not overwritten. Propose the change: prototyper api propose {id} "…", then overwrite: prototyper api sync {id} --force',
     agentInstructions: '  Agent instructions: {line}',
     apiDesc: 'API Specs: API contracts (OpenAPI) shared by several prototypes',
     apiHelp: [
@@ -148,6 +205,9 @@ const t = defineMessages({
       '  prototyper api sync shop-api                      # push changes to all prototypes using it',
       '  prototyper api local shop docs/openapi.yaml       # prototype has its own spec: record its location',
       '  prototyper api mock checkout                      # mock API: address & recent requests',
+      '  prototyper api gaps checkout                      # requests that do not match the spec (gaps)',
+      '  prototyper api propose checkout "Need stock per warehouse" -e "GET /products/{id}/stock"',
+      '  prototyper api proposals shop-api                 # proposals from prototypes using it',
     ].join('\n'),
     listDesc: 'list API Specs and the prototypes using them',
     noneYet: 'No API Specs yet. Create one with: prototyper new <id> -t api-spec',
@@ -213,14 +273,64 @@ const t = defineMessages({
     docsUpdated: 'updated',
     docsUnchanged: 'already up to date',
     docsSkipped: 'missing (skipped; use --create to create it)',
+    gapsInList: '{n} gaps',
+    proposalsInList: '  Open proposals: {n}{wait}',
+    proposalsWait: ' ({n} waiting for user)',
+    gapsDesc: 'gaps between a prototype and its spec recorded by the mock (endpoints/methods/parameters/fields missing from the spec); API Spec id = combined for all prototypes using it',
+    optGapsAll: 'include resolved/ignored ones',
+    optIgnore: 'ignore this gap (no need to propose it)',
+    optReopen: 'reopen this gap',
+    optGapsClear: 'clear all gaps of this prototype',
+    noGaps: 'No gaps: every mock request matches the spec.',
+    gapsCleared: '✓ {n} gaps of "{id}" cleared.',
+    gapUpdated: '✓ {gap} is now {status}.',
+    gapsHint: 'Propose it to the API Spec: prototyper api propose {id} --gap <id> ["explanation"]',
+    gapProposed: 'proposed → {spec} {comment}',
+    kindNoRoute: 'endpoint missing',
+    kindNoMethod: 'method missing',
+    kindUnknownParam: 'unknown query parameter',
+    kindUnknownField: 'unknown body field',
+    proposeDesc: 'propose what a prototype needs (a new endpoint/field or a change) to the API Spec it uses: becomes a comment on the API Spec, waiting for the agent',
+    optFile: 'read the text from a file (`-` = stdin); use for multi-line text',
+    optEndpoint: 'the endpoint needed, e.g. "GET /products/{id}/stock"',
+    optOperation: 'an operationId already in the spec that should change',
+    optGap: 'propose a gap from the mock (see: prototyper api gaps <id>)',
+    optAuthor: 'author name',
+    optProposeRole: 'agent | user (default agent)',
+    proposed: '✓ Proposal {comment} sent to API Spec "{spec}"{endpoint}.',
+    proposedNext: '  Wait for the decision; when it is closed, "{id}" gets a comment to run api sync. Track it: prototyper api proposals {id}',
+    proposalsDesc: 'proposals this prototype made to its API Spec, or proposals this API Spec received',
+    optProposalsOpen: 'open ones only',
+    noProposalsYet: 'No proposals yet.',
+    proposalsHeaderSpec: 'Proposals for API Spec "{id}":',
+    proposalsHeaderUse: 'Proposals from "{id}" to API Spec "{spec}":',
+    fromLabel: 'from {from}',
+    statusOpenWaitUser: 'open · waiting for user',
+    statusOpenWaitAgent: 'open · waiting for agent',
+    statusResolved: 'resolved',
+    roleMustBe: '--role must be "user" or "agent"',
+    whatProposal: 'proposal',
   },
 });
 
 const copyLabel = (a: SpecCopyAction | null): string =>
-  a === 'created' ? t('copyCreated') : a === 'updated' ? t('copyUpdated') : a === 'unchanged' ? t('copyUnchanged') : t('sourceMissing');
+  a === 'created' ? t('copyCreated') : a === 'updated' ? t('copyUpdated') : a === 'unchanged' ? t('copyUnchanged') : a === 'kept' ? t('copyKept') : t('sourceMissing');
 
 const stateLabel = (s: SpecCopyState | null): string =>
-  s === 'ok' ? t('stateOk') : s === 'outdated' ? t('stateOutdated') : s === 'missing' ? t('stateMissing') : s === 'source-missing' ? t('sourceMissing') : t('notRegistered');
+  s === 'ok' ? t('stateOk') : s === 'outdated' ? t('stateOutdated') : s === 'missing' ? t('stateMissing')
+    : s === 'modified' ? t('stateModified') : s === 'conflict' ? t('stateConflict')
+      : s === 'source-missing' ? t('sourceMissing') : t('notRegistered');
+
+function formatProposal(c: Comment, showFrom: boolean): string {
+  const st = c.status === 'resolved' ? t('statusResolved') : c.waitingFor === 'user' ? t('statusOpenWaitUser') : t('statusOpenWaitAgent');
+  const ep = c.proposal ? proposalEndpoint(c.proposal) : '';
+  const head = `  ${c.id.padEnd(4)} [${st}]${showFrom && c.proposal ? ` ${t('fromLabel', { from: c.proposal.from })}` : ''}${ep ? `  ${ep}` : ''}`;
+  const lines = [head, `       ${c.text.split(/\r?\n/)[0]?.slice(0, 160) ?? ''}`];
+  const last = [...c.replies].reverse().find((r) => r.text);
+  if (last) lines.push(`       ↳ ${last.author}: ${last.text.replace(/\s+/g, ' ').slice(0, 160)}`);
+  if (c.status === 'resolved' && c.resolution) lines.push(`       ✓ ${c.resolution.replace(/\s+/g, ' ').slice(0, 160)}`);
+  return lines.join('\n');
+}
 
 /** Perintah `prototyper api …`: API Spec yang dipakai bersama beberapa prototype. */
 export function registerApiSpecCommands(program: Command, act: Act): void {
@@ -251,8 +361,11 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
           const head = s.error ? t('invalid', { error: s.error }) : `${s.title}${s.version ? ` v${s.version}` : ''}, ${t('opsCount', { n: s.operations })}`;
           console.log(`${s.id}  ${s.file}  ${head}  (${s.path})`);
           if (s.docsOutdated) console.log(t('docsOutdated', { id: s.id }));
+          if (s.proposals.open) console.log(t('proposalsInList', { n: s.proposals.open, wait: s.proposals.waitingUser ? t('proposalsWait', { n: s.proposals.waitingUser }) : '' }));
           if (!s.consumers.length) console.log(t('notUsedYet'));
-          for (const c of s.consumers) console.log(`  · ${c.id}  ${c.file ?? `${c.dir}/`}  ${c.outdated ? t('needsSync') : t('upToDate')}`);
+          for (const c of s.consumers) {
+            console.log(`  · ${c.id}  ${c.file ?? `${c.dir}/`}  ${c.changedHere ? t('changedHere') : c.outdated ? t('needsSync') : t('upToDate')}${c.gaps ? ` · ⚠ ${t('gapsInList', { n: c.gaps })}` : ''}`);
+          }
         }
       }),
     );
@@ -286,12 +399,14 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
     .command('use <id> <apiSpec>')
     .description(t('useDesc'))
     .option('--dir <folder>', t('optDir'))
+    .option('--force', t('optForce'))
     .action(
       act(async (ctx, [id, specId], cmd) => {
-        const o = cmd.opts<{ dir?: string }>();
-        const r = await useApiSpec(ctx.registry, id ?? '', specId ?? '', { home: ctx.config.home, ...(o.dir ? { dir: o.dir } : {}) });
+        const o = cmd.opts<{ dir?: string; force?: boolean }>();
+        const r = await useApiSpec(ctx.registry, id ?? '', specId ?? '', { home: ctx.config.home, force: o.force === true, ...(o.dir ? { dir: o.dir } : {}) });
         if (ctx.json) return printJson(r);
         console.log(t('used', { id: r.id, spec: r.apiSpec, file: r.file, action: copyLabel(r.action) }));
+        if (r.action === 'kept') console.log(t('keptHint', { id: r.id }));
         const m = (await ctx.registry.get(r.id))?.manifest;
         if (r.client && m) console.log(t('clientLine', { file: r.client, base: mockConfig(m)?.basePath ?? '-' }));
         for (const line of describeAgentFiles(r.agentFiles)) console.log(t('agentInstructions', { line }));
@@ -301,9 +416,10 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
   api
     .command('sync [id]')
     .description(t('syncDesc'))
+    .option('--force', t('optForce'))
     .action(
-      act(async (ctx, [id]) => {
-        const results = await syncApiSpec(ctx.registry, id);
+      act(async (ctx, [id], cmd) => {
+        const results = await syncApiSpec(ctx.registry, id, { force: cmd.opts<{ force?: boolean }>().force === true });
         if (ctx.json) return printJson(results);
         if (!results.length) console.log(t('noConsumers'));
         for (const r of results) {
@@ -312,7 +428,8 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
             continue;
           }
           const changed = r.action === 'created' || r.action === 'updated';
-          console.log(`${changed ? '✓' : '·'} ${r.id} ← ${r.apiSpec}: ${r.file}${r.client ? ` + ${r.client}` : ''} ${copyLabel(r.action)}`);
+          console.log(`${changed ? '✓' : r.action === 'kept' ? '!' : '·'} ${r.id} ← ${r.apiSpec}: ${r.file}${r.client ? ` + ${r.client}` : ''} ${copyLabel(r.action)}`);
+          if (r.action === 'kept') console.log(t('keptHint', { id: r.id }));
         }
         if (results.some((r) => r.error)) process.exitCode = 1;
       }),
@@ -439,6 +556,90 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
             e.match === 'no-route' ? t('noRoute') : e.match === 'no-method' ? t('noMethod') : e.match === 'no-spec' ? t('noSpecFile') : [e.operationId, e.example && e.example !== 'example' ? `example=${e.example}` : null].filter(Boolean).join(' ');
           console.log(`${ts} ${e.method.padEnd(6)} ${String(e.status).padEnd(3)} ${e.url}${note ? `  ${e.match === 'ok' ? '' : '⚠ '}${note}` : ''}${e.warning ? `  ⚠ ${e.warning}` : ''}`);
         }
+      }),
+    );
+
+  api
+    .command('gaps <id> [gap]')
+    .description(t('gapsDesc'))
+    .option('-a, --all', t('optGapsAll'))
+    .option('--ignore', t('optIgnore'))
+    .option('--reopen', t('optReopen'))
+    .option('--clear', t('optGapsClear'))
+    .action(
+      act(async (ctx, [id, gapId], cmd) => {
+        const o = cmd.opts<{ all?: boolean; ignore?: boolean; reopen?: boolean; clear?: boolean }>();
+        const p = await ctx.registry.require(id ?? '');
+        if (o.clear) {
+          const n = await clearGaps(p.path);
+          if (ctx.json) return printJson({ id: p.id, cleared: n });
+          console.log(t('gapsCleared', { n, id: p.id }));
+          return;
+        }
+        if (gapId && (o.ignore || o.reopen)) {
+          const status: GapStatus = o.ignore ? 'ignored' : 'open';
+          const g = await setGapStatus(p.path, gapId, p.id, status);
+          if (ctx.json) return printJson(g);
+          console.log(t('gapUpdated', { gap: g.id, status }));
+          return;
+        }
+        const status = o.all ? 'all' : 'active';
+        // API Spec: gabungan celah semua pemakainya.
+        const isSource = p.manifest?.apiSpec?.source === true;
+        const sources = isSource ? (await ctx.registry.list()).filter((c) => c.manifest?.apiSpec?.use === p.id) : [p];
+        const gaps: Array<ApiGap & { from: string }> = [];
+        for (const c of sources) for (const g of await listGaps(c.path, { status }).catch(() => [])) gaps.push({ ...g, from: c.id });
+        const shown = gapId ? gaps.filter((g) => g.id === gapId) : gaps;
+        if (ctx.json) return printJson({ id: p.id, gaps: shown });
+        if (!shown.length) {
+          console.log(t('noGaps'));
+          return;
+        }
+        const kind = { 'no-route': t('kindNoRoute'), 'no-method': t('kindNoMethod'), 'unknown-param': t('kindUnknownParam'), 'unknown-field': t('kindUnknownField') };
+        for (const g of shown) {
+          const state = g.status === 'proposed' && g.proposal ? t('gapProposed', { spec: g.proposal.spec, comment: g.proposal.comment }) : g.status;
+          console.log(`${g.id.padEnd(4)} ${isSource ? `${g.from}  ` : ''}${gapLabel(g)}  — ${kind[g.kind]}, ${g.count}×, ${state}`);
+          console.log(`     ${g.sample}`);
+        }
+        if (p.manifest?.apiSpec?.use) console.log(`\n${t('gapsHint', { id: p.id })}`);
+      }),
+    );
+
+  api
+    .command('propose <id> [text]')
+    .description(t('proposeDesc'))
+    .option('-F, --file <path>', t('optFile'))
+    .option('-e, --endpoint <endpoint>', t('optEndpoint'))
+    .option('--operation <operationId>', t('optOperation'))
+    .option('-g, --gap <gap>', t('optGap'))
+    .option('--author <name>', t('optAuthor'))
+    .option('--role <role>', t('optProposeRole'))
+    .action(
+      act(async (ctx, [id, text], cmd) => {
+        const o = cmd.opts<{ file?: string; endpoint?: string; operation?: string; gap?: string; author?: string; role?: string }>();
+        if (o.role !== undefined && o.role !== 'user' && o.role !== 'agent') throw new AppError('BAD_REQUEST', t('roleMustBe'));
+        const src: Source = o.role === 'user' ? { author: o.author ?? 'user', role: 'user' } : { ...AGENT_SOURCE, ...(o.author ? { author: o.author } : {}) };
+        // Dengan --gap, teks boleh kosong (dibuat dari celahnya).
+        const body = text !== undefined || o.file !== undefined || !o.gap ? await resolveTextInput(text, o.file, t('whatProposal')) : '';
+        const r = await proposeApiChange(ctx.registry, id ?? '', { text: body, endpoint: o.endpoint, operationId: o.operation, gap: o.gap }, src);
+        if (ctx.json) return printJson(r);
+        const ep = r.comment.proposal ? proposalEndpoint(r.comment.proposal) : '';
+        console.log(t('proposed', { comment: r.comment.id, spec: r.apiSpec, endpoint: ep ? ` (${ep})` : '' }));
+        console.log(t('proposedNext', { id: r.id }));
+      }),
+    );
+
+  api
+    .command('proposals <id>')
+    .description(t('proposalsDesc'))
+    .option('--open', t('optProposalsOpen'))
+    .action(
+      act(async (ctx, [id], cmd) => {
+        const r = await listProposals(ctx.registry, id ?? '', { status: cmd.opts<{ open?: boolean }>().open ? 'open' : 'all' });
+        if (ctx.json) return printJson(r);
+        console.log(r.role === 'spec' ? t('proposalsHeaderSpec', { id: r.id }) : t('proposalsHeaderUse', { id: r.id, spec: r.apiSpec }));
+        if (!r.proposals.length) console.log(`  ${t('noProposalsYet')}`);
+        for (const c of r.proposals) console.log(formatProposal(c, r.role === 'spec'));
       }),
     );
 

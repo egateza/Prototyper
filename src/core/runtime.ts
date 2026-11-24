@@ -3,6 +3,7 @@ import path from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Config } from './config.js';
+import { recordGap, type GapInput } from './apigaps.js';
 import { MockLog, registerMock } from './apimock.js';
 import { effectiveSpecFile, mockConfig, ownSpecFile, readMarkdownScript, readSpec, SPEC_JSON_PATH, SPEC_MARKDOWN_PATH } from './apispec.js';
 import { AppError, errorBody, errorMessage } from './errors.js';
@@ -34,6 +35,7 @@ const t = defineMessages({
     staticRootMissing: 'folder static.root tidak ditemukan: {path}',
     logChanged: 'berubah',
     logLiveReloadStopped: 'live-reload berhenti: {message}',
+    logGapFailed: 'gagal mencatat celah API: {error}',
     logReady: 'siap: {url}',
     cwdMissing: 'folder command.cwd tidak ditemukan: {path}',
     spawnFailed: 'gagal spawn: {message}',
@@ -60,6 +62,7 @@ const t = defineMessages({
     staticRootMissing: 'static.root folder not found: {path}',
     logChanged: 'changed',
     logLiveReloadStopped: 'live-reload stopped: {message}',
+    logGapFailed: 'could not record the API gap: {error}',
     logReady: 'ready: {url}',
     cwdMissing: 'command.cwd folder not found: {path}',
     spawnFailed: 'spawn failed: {message}',
@@ -374,7 +377,17 @@ export class Runtime {
       }
       if (mock) {
         // Mock API dari contoh di spec (apimock.ts); file spec dicari ulang tiap request.
-        await registerMock(server, { id: run.id, config: mock, dir, specFile: () => effectiveSpecFile(dir, m), log: this.mockLog(run.id) });
+        // Celah (request yang tidak cocok spec) dicatat untuk pemakai & spec sendiri, bukan untuk
+        // API Spec itu sendiri (request dari tombol Coba di halaman docs-nya).
+        const gaps = m.apiSpec?.use || m.apiSpec?.local;
+        await registerMock(server, {
+          id: run.id,
+          config: mock,
+          dir,
+          specFile: () => effectiveSpecFile(dir, m),
+          log: this.mockLog(run.id),
+          ...(gaps ? { onGap: (g: GapInput) => void recordGap(dir, g).catch((err) => logs.system(lt('logGapFailed', { error: errorMessage(err) }))) } : {}),
+        });
       }
       const liveReload = cfg.inject && cfg.liveReload;
       if (cfg.inject) {

@@ -5,7 +5,10 @@ import { syncAgentFiles, type AgentFileResult } from './agentfiles.js';
 import { APP_DIR } from './appfiles.js';
 import { CLIENT_FILE, generateClient } from './apiclient.js';
 import { MOCK_DEFAULT_BASE, mockBasePath } from './openapi.js';
+import { countOpenGaps } from './apigaps.js';
+import { baseEntry, combineStates, copyFileState, copySource, isChangedHere, readCopies, recordCopies, type CopyState } from './copybase.js';
 import { apiSpecTemplateFiles } from './apispectemplate.js';
+import { listComments } from './comments.js';
 import { AppError, errorMessage } from './errors.js';
 import { defineMessages, getProcessLocale } from './i18n.js';
 import { MANIFEST_FILE, parseManifest, writeManifest, type Manifest } from './manifest.js';
@@ -77,7 +80,7 @@ const MARKDOWN_FILE = path.join(APP_DIR, 'web', 'markdown.js');
 export const readMarkdownScript = (): Promise<string> => fs.readFile(MARKDOWN_FILE, 'utf8');
 
 type SpecManifest = NonNullable<Manifest['apiSpec']>;
-type Valid = ResolvedPrototype & { manifest: Manifest };
+export type Valid = ResolvedPrototype & { manifest: Manifest };
 
 const toPosix = (p: string) => p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '');
 
@@ -132,6 +135,16 @@ export async function effectiveSpecFile(dir: string, m: Manifest): Promise<strin
     if (SPEC_MARK.test(await readHead(path.join(dir, ...sub.split('/'), n)))) return path.posix.join(sub, n);
   }
   return null;
+}
+
+/** Jumlah usulan open di API Spec (komentar `proposal`, apiproposals.ts). File rusak = 0. */
+async function countProposals(dir: string): Promise<{ open: number; waitingUser: number }> {
+  try {
+    const open = (await listComments(dir, { status: 'open' })).filter((c) => c.proposal);
+    return { open: open.length, waitingUser: open.filter((c) => c.waitingFor === 'user').length };
+  } catch {
+    return { open: 0, waitingUser: 0 };
+  }
 }
 
 // ---------- Membaca spec ----------
@@ -249,8 +262,10 @@ export function copyHeader(file: string, specId: string, consumerId: string): st
   return `# ${t.in(getProcessLocale(), 'copyHeader', { spec: specId, id: consumerId })}\n`;
 }
 
-export type SpecCopyState = 'ok' | 'outdated' | 'missing' | 'source-missing';
-export type SpecCopyAction = 'created' | 'updated' | 'unchanged' | 'source-missing';
+/** Lihat copybase.ts: modified = salinan diubah di prototype pemakai, conflict = diubah di sana & sumbernya juga berubah. */
+export type SpecCopyState = CopyState;
+/** kept = salinan diubah di prototype pemakai sehingga tidak ditimpa (pakai force). */
+export type SpecCopyAction = 'created' | 'updated' | 'unchanged' | 'kept' | 'source-missing';
 
 export interface SpecConsumerStatus {
   id: string;
@@ -264,8 +279,12 @@ export interface SpecConsumerStatus {
   /** API Spec yang dipakai terdaftar & valid. */
   found: boolean;
   state: SpecCopyState | null;
-  /** Salinan berbeda dari API Spec atau belum ada (perlu `api sync`). */
+  /** API Spec lebih baru atau salinan belum ada (perlu `api sync`). */
   outdated: boolean;
+  /** Salinan (spec/client.js) diubah di prototype ini (modified/conflict): `api sync` tidak menimpanya tanpa --force. */
+  changedHere: boolean;
+  /** Celah open yang dicatat mock pemakai (request yang tidak cocok spec, lihat apigaps.ts). */
+  gaps: number;
 }
 
 export interface ApiSpecInfo {
@@ -282,6 +301,8 @@ export interface ApiSpecInfo {
   /** docs.js/docs.css berbeda dari template versi ini (perbarui dengan `api docs <id>`). */
   docsOutdated: boolean;
   consumers: SpecConsumerStatus[];
+  /** Usulan dari pemakai (komentar `proposal`) yang masih open; waitingUser = menunggu pengguna. */
+  proposals: { open: number; waitingUser: number };
 }
 
 interface CopyPlan {
@@ -338,15 +359,35 @@ async function expected(p: CopyPlan, specId: string, consumerId: string): Promis
   return { spec: Buffer.concat([Buffer.from(copyHeader(p.rel, specId, consumerId), 'utf8'), src]), client };
 }
 
-/** Isi salinan spec & client.js saat ini, dan apakah keduanya sama dengan yang diharapkan. */
-async function copyState(p: CopyPlan, want: Expected): Promise<{ spec: Buffer | null; client: Buffer | null; same: boolean }> {
-  const spec = await readOrNull(p.dest);
-  const client = want.client ? await readOrNull(p.clientDest) : null;
-  const same = !!spec?.equals(want.spec) && (!want.client || !!client?.equals(want.client));
-  return { spec, client, same };
+interface Have {
+  spec: Buffer | null;
+  client: Buffer | null;
+  /** Gabungan status spec + client.js terhadap sumber dan catatan salinan terakhir (copybase.ts). */
+  state: CopyState;
+  /** Salinan sudah dicatat (ada titik acuan untuk membedakan modified dari outdated). */
+  recorded: boolean;
 }
 
-function requireSpec(list: ResolvedPrototype[], specId: string): Valid {
+/** Isi salinan spec & client.js saat ini dan statusnya. */
+async function copyState(p: CopyPlan, want: Expected, consumerDir: string, source: string): Promise<Have> {
+  const copies = await readCopies(consumerDir);
+  const spec = await readOrNull(p.dest);
+  const client = want.client ? await readOrNull(p.clientDest) : null;
+  const states = [copyFileState(want.spec, spec, baseEntry(copies, p.rel), source)];
+  if (want.client) states.push(copyFileState(want.client, client, baseEntry(copies, p.clientRel), source));
+  const recorded = baseEntry(copies, p.rel)?.source === source;
+  return { spec, client, state: combineStates(states), recorded };
+}
+
+/** Catat isi yang sekarang sama dengan sumber (titik acuan status berikutnya). */
+function record(p: CopyPlan, want: Expected, consumerDir: string, source: string): Promise<void> {
+  return recordCopies(consumerDir, source, [
+    { rel: p.rel, content: want.spec },
+    ...(want.client ? [{ rel: p.clientRel, content: want.client }] : []),
+  ]);
+}
+
+export function requireSpec(list: ResolvedPrototype[], specId: string): Valid {
   const s = list.find((p) => p.id === specId);
   if (!s) throw new AppError('NOT_FOUND', t('specNotRegistered', { id: specId }));
   if (!s.manifest) throw new AppError('BAD_REQUEST', t('specManifestInvalid', { id: specId, error: s.error ?? '' }));
@@ -354,7 +395,7 @@ function requireSpec(list: ResolvedPrototype[], specId: string): Valid {
   return s as Valid;
 }
 
-function requireValid(list: ResolvedPrototype[], id: string): Valid {
+export function requireValid(list: ResolvedPrototype[], id: string): Valid {
   const p = list.find((x) => x.id === id);
   if (!p) throw new AppError('NOT_FOUND', t('prototypeNotRegistered', { id }));
   if (!p.manifest) throw new AppError('BAD_REQUEST', t('manifestInvalidFixFirst', { id, error: p.error ?? '' }));
@@ -367,11 +408,17 @@ export async function specConsumerStatus(list: ResolvedPrototype[], consumer: Va
   const dir = apiSpecDir(consumer.manifest);
   const base = { id: consumer.id, name: consumer.manifest.name, use, dir };
   const spec = list.find((p) => p.id === use);
-  if (!spec?.manifest || !isApiSpec(spec.manifest)) return { ...base, file: null, client: null, found: false, state: null, outdated: false };
+  const gaps = await countOpenGaps(consumer.path);
+  if (!spec?.manifest || !isApiSpec(spec.manifest)) {
+    return { ...base, file: null, client: null, found: false, state: null, outdated: false, changedHere: false, gaps };
+  }
   const p = plan(spec as Valid, consumer, dir);
+  const source = copySource('api-spec', use);
   const want = await expected(p, use, consumer.id);
-  const have = want ? await copyState(p, want) : null;
-  const state: SpecCopyState = !want || !have ? 'source-missing' : !have.spec ? 'missing' : have.same ? 'ok' : 'outdated';
+  const have = want ? await copyState(p, want, consumer.path, source) : null;
+  const state: SpecCopyState = !want || !have ? 'source-missing' : have.state;
+  // Salinan lama (sebelum ada catatan) yang masih sama dengan sumber: catat sekarang sebagai titik acuan.
+  if (want && have?.state === 'ok' && !have.recorded) await record(p, want, consumer.path, source).catch(() => {});
   return {
     ...base,
     file: p.rel,
@@ -379,6 +426,8 @@ export async function specConsumerStatus(list: ResolvedPrototype[], consumer: Va
     found: true,
     state,
     outdated: state === 'outdated' || state === 'missing',
+    changedHere: isChangedHere(state),
+    gaps,
   };
 }
 
@@ -407,27 +456,42 @@ export async function listApiSpecs(registry: Registry): Promise<ApiSpecInfo[]> {
       operations: r.summary?.operations.length ?? 0,
       docsOutdated: (await docsFiles(s.path)).some((f) => f.state === 'outdated'),
       consumers,
+      proposals: await countProposals(s.path),
     });
   }
   return out;
 }
 
-/** Salin spec dan tulis client.js; hanya file yang berbeda yang ditulis. */
-async function copySpec(
-  spec: Valid,
-  consumer: ResolvedPrototype,
-  dir: string,
-): Promise<{ file: string; client: string | null; action: SpecCopyAction }> {
+interface CopyResult {
+  file: string;
+  client: string | null;
+  action: SpecCopyAction;
+  /** Status salinan sebelum disalin. */
+  state: SpecCopyState;
+}
+
+/**
+ * Salin spec dan tulis client.js; hanya file yang berbeda yang ditulis. Salinan yang diubah di
+ * prototype pemakai (modified/conflict) dibiarkan (`kept`) kecuali `force`.
+ */
+async function copySpec(spec: Valid, consumer: ResolvedPrototype, dir: string, force = false): Promise<CopyResult> {
   const p = plan(spec, consumer, dir);
+  const source = copySource('api-spec', spec.id);
   const want = await expected(p, spec.id, consumer.id);
-  if (!want) return { file: p.rel, client: null, action: 'source-missing' };
-  const have = await copyState(p, want);
+  if (!want) return { file: p.rel, client: null, action: 'source-missing', state: 'source-missing' };
+  const have = await copyState(p, want, consumer.path, source);
   const client = want.client ? p.clientRel : null;
-  if (have.same) return { file: p.rel, client, action: 'unchanged' };
+  const base = { file: p.rel, client, state: have.state };
+  if (have.state === 'ok') {
+    if (!have.recorded) await record(p, want, consumer.path, source);
+    return { ...base, action: 'unchanged' };
+  }
+  if (isChangedHere(have.state) && !force) return { ...base, action: 'kept' };
   await fs.mkdir(path.dirname(p.dest), { recursive: true });
   if (!have.spec?.equals(want.spec)) await fs.writeFile(p.dest, want.spec);
   if (want.client && !have.client?.equals(want.client)) await fs.writeFile(p.clientDest, want.client);
-  return { file: p.rel, client, action: have.spec ? 'updated' : 'created' };
+  await record(p, want, consumer.path, source);
+  return { ...base, action: have.spec ? 'updated' : 'created' };
 }
 
 /** Ubah `apiSpec` di prototyper.json (isi mentah dipertahankan agar file tetap ringkas). */
@@ -448,18 +512,19 @@ export interface SpecUseResult {
   file: string;
   client: string | null;
   action: SpecCopyAction;
+  state: SpecCopyState;
   agentFiles: AgentFileResult[];
 }
 
 /**
  * Pasang API Spec ke prototype: salin file spec, catat di prototyper.json, lalu perbarui petunjuk
- * agent. Aman diulang (idempoten).
+ * agent. Aman diulang (idempoten); salinan yang diubah di prototype ini tidak ditimpa tanpa `force`.
  */
 export async function useApiSpec(
   registry: Registry,
   id: string,
   specId: string,
-  opts: { dir?: string; home?: string } = {},
+  opts: { dir?: string; home?: string; force?: boolean } = {},
 ): Promise<SpecUseResult> {
   const list = await registry.list();
   const spec = requireSpec(list, specId);
@@ -470,7 +535,7 @@ export async function useApiSpec(
 
   const value: SpecManifest = { use: spec.id, ...(dir !== SPEC_DEFAULT_DIR ? { dir } : {}) };
   const m = await writeSpecField(p, value); // validasi dir (relatif, tanpa "..") sebelum menyalin
-  const copied = await copySpec(spec, { ...p, manifest: m }, dir);
+  const copied = await copySpec(spec, { ...p, manifest: m }, dir, opts.force === true);
   const agentFiles = await syncAgentFiles(p.path, m, { home: opts.home ?? registry.home });
   return { id: p.id, apiSpec: spec.id, dir, ...copied, agentFiles };
 }
@@ -481,14 +546,16 @@ export interface SpecSyncResult {
   file: string | null;
   client: string | null;
   action: SpecCopyAction | null;
+  /** Status salinan sebelum disinkron; null bila gagal. */
+  state: SpecCopyState | null;
   error: string | null;
 }
 
 /**
  * Salin ulang spec. `id` boleh prototype pemakai (hanya itu) atau API Spec (semua pemakainya);
- * tanpa id = semua pemakai.
+ * tanpa id = semua pemakai. Salinan yang diubah di prototype pemakai dilewati (`kept`) kecuali `force`.
  */
-export async function syncApiSpec(registry: Registry, id?: string): Promise<SpecSyncResult[]> {
+export async function syncApiSpec(registry: Registry, id?: string, opts: { force?: boolean } = {}): Promise<SpecSyncResult[]> {
   const list = await registry.list();
   let targets: ResolvedPrototype[];
   if (id) {
@@ -507,9 +574,9 @@ export async function syncApiSpec(registry: Registry, id?: string): Promise<Spec
     const use = m.apiSpec?.use ?? '';
     try {
       const spec = requireSpec(list, use);
-      out.push({ id: c.id, apiSpec: use, ...(await copySpec(spec, c, apiSpecDir(m))), error: null });
+      out.push({ id: c.id, apiSpec: use, ...(await copySpec(spec, c, apiSpecDir(m), opts.force === true)), error: null });
     } catch (err) {
-      out.push({ id: c.id, apiSpec: use, file: null, client: null, action: null, error: errorMessage(err) });
+      out.push({ id: c.id, apiSpec: use, file: null, client: null, action: null, state: null, error: errorMessage(err) });
     }
   }
   return out;
@@ -555,11 +622,14 @@ export interface SpecLocalStatus {
   exists: boolean;
   error: string | null;
   operations: number;
+  /** Celah open yang dicatat mock (lihat apigaps.ts). */
+  gaps: number;
 }
 
 export async function specLocalStatus(p: Valid): Promise<SpecLocalStatus> {
   const r = await readSpec(p.path, p.manifest.apiSpec?.local ?? '');
-  return { id: p.id, name: p.manifest.name, file: r.file, exists: r.exists, error: r.error, operations: r.summary?.operations.length ?? 0 };
+  const gaps = await countOpenGaps(p.path);
+  return { id: p.id, name: p.manifest.name, file: r.file, exists: r.exists, error: r.error, operations: r.summary?.operations.length ?? 0, gaps };
 }
 
 /** Semua prototype yang mencatat spec sendiri. */

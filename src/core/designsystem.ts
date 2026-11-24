@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { syncAgentFiles, type AgentFileResult } from './agentfiles.js';
+import { baseEntry, combineStates, copyFileState, copySource, isChangedHere, readCopies, recordCopies, type CopyState } from './copybase.js';
 import { AppError } from './errors.js';
 import { fileExists } from './fsutil.js';
 import { MANIFEST_FILE, parseManifest, writeManifest, type Manifest } from './manifest.js';
@@ -82,8 +83,10 @@ export function copyHeader(file: string, dsId: string, consumerId: string): stri
   return `/* Disalin dari desain sistem "${dsId}" oleh Prototyper — jangan diedit di sini (akan tertimpa). Ubah di desain sistem, lalu: prototyper ds sync ${consumerId} */\n`;
 }
 
-export type DsFileState = 'ok' | 'outdated' | 'missing' | 'source-missing';
-export type DsCopyAction = 'created' | 'updated' | 'unchanged' | 'source-missing';
+/** Lihat copybase.ts: modified = salinan diubah di prototype pemakai, conflict = diubah di sana & sumbernya juga berubah. */
+export type DsFileState = CopyState;
+/** kept = salinan diubah di prototype pemakai sehingga tidak ditimpa (pakai force). */
+export type DsCopyAction = 'created' | 'updated' | 'unchanged' | 'kept' | 'source-missing';
 export type DsLinkAction = 'added' | 'present' | 'skipped';
 
 export interface DsFileResult {
@@ -106,8 +109,12 @@ export interface ConsumerStatus {
   dir: string;
   /** Desain sistem yang dipakai terdaftar & valid. */
   found: boolean;
-  /** Ada salinan yang berbeda dari desain sistem atau belum ada (perlu `ds sync`). */
+  /** Desain sistem lebih baru atau ada salinan yang belum ada (perlu `ds sync`). */
   outdated: boolean;
+  /** Ada salinan yang diubah di prototype ini (modified/conflict): `ds sync` tidak menimpanya tanpa --force. */
+  changedHere: boolean;
+  /** Gabungan status semua file. */
+  state: DsFileState | null;
   files: Array<{ file: string; state: DsFileState }>;
 }
 
@@ -174,15 +181,30 @@ export async function consumerStatus(list: ResolvedPrototype[], consumer: Resolv
   const dir = designSystemDir(consumer.manifest);
   const base = { id: consumer.id, name: consumer.manifest.name, use, dir };
   const ds = list.find((p) => p.id === use);
-  if (!ds?.manifest || !isDesignSystem(ds.manifest)) return { ...base, found: false, outdated: false, files: [] };
+  if (!ds?.manifest || !isDesignSystem(ds.manifest)) return { ...base, found: false, outdated: false, changedHere: false, state: null, files: [] };
+  const source = copySource('design-system', use);
+  const copies = await readCopies(consumer.path);
   const files: ConsumerStatus['files'] = [];
+  const baseline: Array<{ rel: string; content: Buffer }> = [];
   for (const p of plan(ds as ResolvedPrototype & { manifest: Manifest }, consumer, dir)) {
     const want = await expected(p, use, consumer.id);
     const have = await readOrNull(p.dest);
-    const state: DsFileState = !want ? 'source-missing' : !have ? 'missing' : have.equals(want) ? 'ok' : 'outdated';
+    const entry = baseEntry(copies, p.rel);
+    const state = copyFileState(want, have, entry, source);
+    // Salinan lama (sebelum ada catatan) yang masih sama dengan sumber: jadikan titik acuan.
+    if (state === 'ok' && want && entry?.source !== source) baseline.push({ rel: p.rel, content: want });
     files.push({ file: p.rel, state });
   }
-  return { ...base, found: true, outdated: files.some((f) => f.state === 'outdated' || f.state === 'missing'), files };
+  await recordCopies(consumer.path, source, baseline).catch(() => {});
+  const state = combineStates(files.map((f) => f.state));
+  return {
+    ...base,
+    found: true,
+    outdated: files.some((f) => f.state === 'outdated' || f.state === 'missing'),
+    changedHere: files.some((f) => isChangedHere(f.state)),
+    state,
+    files,
+  };
 }
 
 /** Semua desain sistem terdaftar beserta pemakainya. */
@@ -204,8 +226,15 @@ export async function listDesignSystems(registry: Registry): Promise<DesignSyste
   return out;
 }
 
-async function copyFiles(ds: ResolvedPrototype & { manifest: Manifest }, consumer: ResolvedPrototype, dir: string): Promise<DsFileResult[]> {
+/**
+ * Salin file desain sistem; hanya file yang berbeda yang ditulis. File yang diubah di prototype
+ * pemakai (modified/conflict) dibiarkan (`kept`) kecuali `force`; file lain tetap diperbarui.
+ */
+async function copyFiles(ds: ResolvedPrototype & { manifest: Manifest }, consumer: ResolvedPrototype, dir: string, force = false): Promise<DsFileResult[]> {
   const out: DsFileResult[] = [];
+  const source = copySource('design-system', ds.id);
+  const copies = await readCopies(consumer.path);
+  const done: Array<{ rel: string; content: Buffer }> = [];
   for (const p of plan(ds, consumer, dir)) {
     const want = await expected(p, ds.id, consumer.id);
     if (!want) {
@@ -213,14 +242,22 @@ async function copyFiles(ds: ResolvedPrototype & { manifest: Manifest }, consume
       continue;
     }
     const have = await readOrNull(p.dest);
-    if (have?.equals(want)) {
+    const state = copyFileState(want, have, baseEntry(copies, p.rel), source);
+    if (state === 'ok') {
+      done.push({ rel: p.rel, content: want });
       out.push({ file: p.rel, action: 'unchanged' });
+      continue;
+    }
+    if (isChangedHere(state) && !force) {
+      out.push({ file: p.rel, action: 'kept' });
       continue;
     }
     await fs.mkdir(path.dirname(p.dest), { recursive: true });
     await fs.writeFile(p.dest, want);
+    done.push({ rel: p.rel, content: want });
     out.push({ file: p.rel, action: have ? 'updated' : 'created' });
   }
+  await recordCopies(consumer.path, source, done);
   return out;
 }
 
@@ -319,7 +356,7 @@ export async function useDesignSystem(
   registry: Registry,
   id: string,
   dsId: string,
-  opts: { dir?: string; home?: string; link?: boolean } = {},
+  opts: { dir?: string; home?: string; link?: boolean; force?: boolean } = {},
 ): Promise<UseResult> {
   const list = await registry.list();
   const ds = requireDs(list, dsId);
@@ -331,7 +368,7 @@ export async function useDesignSystem(
   const value: DsManifest = { use: ds.id, ...(dir !== DS_DEFAULT_DIR ? { dir } : {}) };
   const m = await writeDsField(p, value); // validasi dir (relatif, tanpa "..") sebelum menyalin
   const consumer = { ...p, manifest: m };
-  const files = await copyFiles(ds, consumer, dir);
+  const files = await copyFiles(ds, consumer, dir, opts.force === true);
   const link = opts.link === false ? { file: null, action: 'skipped' as const } : await linkFiles(consumer, dir, designSystemFiles(ds.manifest));
   const agentFiles = await syncAgentFiles(p.path, m, { home: opts.home ?? registry.home });
   return { id: p.id, designSystem: ds.id, dir, files, link, agentFiles };
@@ -346,9 +383,10 @@ export interface SyncResult {
 
 /**
  * Salin ulang file desain sistem. `id` boleh prototype pemakai (hanya itu) atau desain sistem
- * (semua pemakainya); tanpa id = semua pemakai.
+ * (semua pemakainya); tanpa id = semua pemakai. File yang diubah di prototype pemakai dilewati
+ * (`kept`) kecuali `force`.
  */
-export async function syncDesignSystem(registry: Registry, id?: string): Promise<SyncResult[]> {
+export async function syncDesignSystem(registry: Registry, id?: string, opts: { force?: boolean } = {}): Promise<SyncResult[]> {
   const list = await registry.list();
   let targets: ResolvedPrototype[];
   if (id) {
@@ -367,7 +405,7 @@ export async function syncDesignSystem(registry: Registry, id?: string): Promise
     const use = m.designSystem?.use ?? '';
     try {
       const ds = requireDs(list, use);
-      out.push({ id: c.id, designSystem: use, files: await copyFiles(ds, c, designSystemDir(m)), error: null });
+      out.push({ id: c.id, designSystem: use, files: await copyFiles(ds, c, designSystemDir(m), opts.force === true), error: null });
     } catch (err) {
       out.push({ id: c.id, designSystem: use, files: [], error: (err as Error).message });
     }

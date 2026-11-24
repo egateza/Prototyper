@@ -153,7 +153,7 @@ describe('use / sync / detach', () => {
     expect(info?.consumers.every((c) => c.state === 'outdated' && c.outdated)).toBe(true);
 
     const one = await syncApiSpec(reg, 'satu');
-    expect(one).toEqual([{ id: 'satu', apiSpec: 'toko-api', file: 'kontrak/openapi.yaml', client: 'kontrak/client.js', action: 'updated', error: null }]);
+    expect(one).toEqual([{ id: 'satu', apiSpec: 'toko-api', file: 'kontrak/openapi.yaml', client: 'kontrak/client.js', action: 'updated', state: 'outdated', error: null }]);
     const all = await syncApiSpec(reg, 'toko-api');
     expect(all.map((r) => [r.id, r.action])).toEqual([['satu', 'unchanged'], ['dua', 'updated']]);
     expect(read(workspace, 'dua', 'api', 'openapi.yaml')).toContain('version: 0.2.0');
@@ -189,7 +189,7 @@ describe('use / sync / detach', () => {
     await import('node:fs/promises').then((fs) => fs.rm(path.join(s.prototype.path, 'spec', 'api.json')));
     const [gone] = await listApiSpecs(reg);
     expect(gone).toMatchObject({ exists: false, consumers: [{ id: 'pemakai', state: 'source-missing', outdated: false }] });
-    expect(await syncApiSpec(reg, 'pemakai')).toEqual([{ id: 'pemakai', apiSpec: 'json-api', file: 'api/api.json', client: null, action: 'source-missing', error: null }]);
+    expect(await syncApiSpec(reg, 'pemakai')).toEqual([{ id: 'pemakai', apiSpec: 'json-api', file: 'api/api.json', client: null, action: 'source-missing', state: 'source-missing', error: null }]);
   });
 });
 
@@ -310,7 +310,7 @@ describe('API HTTP API Spec', () => {
     expect(show.spec.operations.length).toBeGreaterThan(0);
 
     const sync = await app.inject({ method: 'POST', url: '/api/prototypes/http-api/api-spec/sync' });
-    expect(sync.json().results).toEqual([{ id: 'http-pakai', apiSpec: 'http-api', file: 'api/openapi.yaml', client: 'api/client.js', action: 'unchanged', error: null }]);
+    expect(sync.json().results).toEqual([{ id: 'http-pakai', apiSpec: 'http-api', file: 'api/openapi.yaml', client: 'api/client.js', action: 'unchanged', state: 'ok', error: null }]);
 
     await app.inject({ method: 'POST', url: '/api/prototypes/new', payload: { id: 'http-lain' } });
     const use = await app.inject({ method: 'PUT', url: '/api/prototypes/http-lain/api-spec', payload: { id: 'http-api', dir: 'kontrak' } });

@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { detectUnknown, type GapInput } from './apigaps.js';
 import { readSpec, type MockConfig } from './apispec.js';
 import { errorBody } from './errors.js';
 import { defineMessages, getProcessLocale } from './i18n.js';
@@ -61,6 +62,8 @@ export interface MockEntry {
   example: string | null;
   /** Peringatan: contoh/status yang diminta tidak ada di spec. */
   warning: string | null;
+  /** Parameter query / field body (tingkat atas) yang tidak ada di spec; null bila semuanya dikenal. */
+  unknown?: { params: string[]; fields: string[] } | null;
   ms: number;
 }
 
@@ -336,6 +339,8 @@ export interface MockServerOptions {
   /** File spec relatif ke folder prototype; dipanggil tiap request (spec bisa berubah/disinkron). */
   specFile: () => Promise<string | null>;
   log: MockLog;
+  /** Dipanggil untuk request yang tidak cocok dengan spec (dicatat ke api-gaps.json, lihat apigaps.ts). */
+  onGap?: (gap: GapInput) => void;
 }
 
 /** Konfigurasi mock untuk halaman di server prototype (basePath, delayMs). */
@@ -406,6 +411,7 @@ async function handle(req: FastifyRequest, reply: FastifyReply, opts: MockServer
   if (!route || !op) {
     entry.match = route ? 'no-method' : 'no-route';
     entry.route = route?.path ?? null;
+    opts.onGap?.({ kind: entry.match, method: req.method, path: route?.path ?? rest, sample: entry.url });
     if (route) {
       const allow = [...route.ops.keys()].join(', ');
       reply.code(405).header('Allow', allow).send(errorBody('BAD_REQUEST', lt('noMethod', { path: route.path, method: req.method, allow })));
@@ -418,6 +424,13 @@ async function handle(req: FastifyRequest, reply: FastifyReply, opts: MockServer
   }
   entry.route = route.path;
   entry.operationId = op.operationId;
+  const unknown = detectUnknown(r.doc, op, { query, contentType: req.headers['content-type'], body: req.body });
+  if (unknown.params.length || unknown.fields.length) {
+    entry.unknown = unknown;
+    const base = { method: req.method, path: route.path, sample: entry.url };
+    if (unknown.params.length) opts.onGap?.({ ...base, kind: 'unknown-param', names: unknown.params });
+    if (unknown.fields.length) opts.onGap?.({ ...base, kind: 'unknown-field', names: unknown.fields });
+  }
   const res = buildMockResponse(r.doc, op, prefs);
   entry.example = res.example;
   entry.warning = res.warning;

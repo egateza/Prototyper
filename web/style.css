@@ -654,6 +654,19 @@ dialog.small p { margin: 0; }
 .spec-ops .m.get { --m: var(--info); } .spec-ops .m.post { --m: var(--ok); } .spec-ops .m.put { --m: var(--warn); }
 .spec-ops .m.patch { --m: var(--accent); } .spec-ops .m.delete { --m: var(--err); }
 
+/* Usulan API & celah mock (dua arah prototype ↔ API Spec) */
+.spec-props-h { font-size: 11.5px; font-weight: 700; color: var(--muted); margin: 4px 0 2px; }
+.spec-props { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; max-height: 260px; overflow: auto; }
+.spec-props li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: 12.5px; min-width: 0; }
+.spec-props li code { font: 12px var(--mono); }
+.spec-props li code.pid { color: var(--muted); }
+.spec-props .prop-text { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spec-props .btn.sm { padding: 0 6px; }
+.prop-st.done { background: var(--surface-2); color: var(--ok); }
+.spec-prop-n { color: var(--accent); font-weight: 600; }
+.spec-prop-n.wait { color: color-mix(in oklab, var(--warn) 70%, var(--fg)); }
+.cm-prop-chip { font-weight: 600; }
+
 /* Palet perintah */
 .cmd { width: min(620px, calc(100vw - 32px)); margin-top: 12vh; }
 .cmd-input { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); color: var(--muted); }
