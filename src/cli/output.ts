@@ -21,6 +21,10 @@ const t = defineMessages({
     dsIsSource: 'ya, dipakai prototype lain (lihat: prototyper ds list)',
     dsUses: '{ds} (salinan di {dir}/)',
     dsLocal: 'sendiri: {paths}',
+    apiSpec: 'API Spec',
+    specIsSource: 'ya, dipakai prototype lain (lihat: prototyper api list)',
+    specUses: '{spec} (salinan di {dir}/)',
+    specLocal: 'sendiri: {file}',
   },
   en: {
     dsSource: 'design system',
@@ -39,6 +43,10 @@ const t = defineMessages({
     dsIsSource: 'yes, used by other prototypes (see: prototyper ds list)',
     dsUses: '{ds} (copy in {dir}/)',
     dsLocal: 'own: {paths}',
+    apiSpec: 'API Spec',
+    specIsSource: 'yes, used by other prototypes (see: prototyper api list)',
+    specUses: '{spec} (copy in {dir}/)',
+    specLocal: 'own: {file}',
   },
 });
 
@@ -111,6 +119,10 @@ export function printInfo(v: PrototypeView): void {
   if (ds?.source) lines.push([t('designSystem'), t('dsIsSource')]);
   else if (ds?.use) lines.push([t('designSystem'), t('dsUses', { ds: ds.use, dir: ds.dir ?? 'design-system' })]);
   else if (ds?.local) lines.push([t('designSystem'), t('dsLocal', { paths: ds.local.join(', ') })]);
+  const spec = m?.apiSpec;
+  if (spec?.source) lines.push([t('apiSpec'), t('specIsSource')]);
+  else if (spec?.use) lines.push([t('apiSpec'), t('specUses', { spec: spec.use, dir: spec.dir ?? 'api' })]);
+  else if (spec?.local) lines.push([t('apiSpec'), t('specLocal', { file: spec.local })]);
   if (v.pid) lines.push(['PID', String(v.pid)]);
   if (v.error) lines.push(['Error', v.error]);
   const w = Math.max(...lines.map(([k]) => k.length));

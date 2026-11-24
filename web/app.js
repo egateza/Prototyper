@@ -1,6 +1,7 @@
 // Web UI Prototyper — layout Workspace: sidebar daftar + detail, pratinjau, dan log live.
 import { FALLBACK_LOCALE, LOCALES, LOCALE_INFO, SOURCE_LOCALE, applyDom, getLocale, intlTag, register, resolveLocale, setLocale, t } from './i18n.js';
 import messages from './locales/app.js';
+import { markdownToPlain, renderMarkdown } from './markdown.js';
 
 // Kamus didaftarkan sebelum konstanta berteks di bawah dievaluasi. Bahasa berganti → halaman dimuat ulang,
 // jadi konstanta seperti LABEL cukup dihitung sekali.
@@ -161,8 +162,12 @@ const isActive = (p) => p.valid && ACTIVE.includes(p.status);
 const isProblem = (p) => ['crashed', 'failed', 'invalid'].includes(st(p));
 /** Prototype ini adalah desain sistem (designSystem.source). */
 const isDs = (p) => p.manifest?.designSystem?.source === true;
-/** Label jenis: desain sistem atau prototype biasa (sama dengan popup tray). */
-const kindTag = (p) => (isDs(p) ? `<span class="kind-tag ds">${t('designSystem')}</span>` : `<span class="kind-tag">${t('prototype')}</span>`);
+/** Prototype ini adalah API Spec (apiSpec.source). */
+const isSpec = (p) => p.manifest?.apiSpec?.source === true;
+/** Label jenis: desain sistem, API Spec, atau prototype biasa (sama dengan popup tray). */
+const kindTag = (p) => (isDs(p) ? `<span class="kind-tag ds">${t('designSystem')}</span>`
+  : isSpec(p) ? `<span class="kind-tag spec">${t('apiSpec')}</span>`
+  : `<span class="kind-tag">${t('prototype')}</span>`);
 /** URL yang dibuka dari browser ini: host sama dengan UI (penting di mode LAN). */
 const openUrl = (p) => (p.url && p.port ? `${location.protocol}//${location.hostname}:${p.port}/` : null);
 function hue(id) { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
@@ -183,13 +188,14 @@ function visible() {
     if (ui.filter === 'aktif' && !isActive(p)) return false;
     if (ui.filter === 'masalah' && !isProblem(p)) return false;
     if (ui.filter === 'ds' && !isDs(p)) return false;
+    if (ui.filter === 'spec' && !isSpec(p)) return false;
     return !q || [p.id, p.name, p.description, p.path, ...p.tags].join(' ').toLowerCase().includes(q);
   });
 }
 
 // ---------- Komponen ----------
 const statusHtml = (p) => `<span class="status ${st(p)}" title="${LABEL[st(p)]}"><i class="dot"></i>${LABEL[st(p)]}</span>`;
-const avatar = (p, cls = '') => `<span class="mono-av ${cls} ${isDs(p) ? 'ds' : ''} ${isActive(p) ? '' : 'off'}" style="--h:${hue(p.id)}" ${isDs(p) ? `title="${t('designSystem')}"` : ''}>${esc(initials(p))}</span>`;
+const avatar = (p, cls = '') => `<span class="mono-av ${cls} ${isDs(p) ? 'ds' : isSpec(p) ? 'spec' : ''} ${isActive(p) ? '' : 'off'}" style="--h:${hue(p.id)}" ${isDs(p) ? `title="${t('designSystem')}"` : isSpec(p) ? `title="${t('apiSpec')}"` : ''}>${esc(initials(p))}</span>`;
 function btn(act, p, { label, icon, cls = '', title = label, mutating = true, disabled = false, pressed }) {
   const ro = mutating && !(DEVICE_ACTS.has(act) ? EDIT : LOCAL);
   const dis = disabled || ro || ui.busy.has(p.id);
@@ -242,9 +248,10 @@ let lastSide = '';
 function renderSide() {
   const vis = visible();
   // Desain sistem dikelompokkan sendiri di atas (fondasi bersama), prototype per status di bawahnya.
-  const protos = vis.filter((x) => !isDs(x));
+  const protos = vis.filter((x) => !isDs(x) && !isSpec(x));
   const groups = [
     [t('groupDesignSystems'), vis.filter(isDs)],
+    [t('groupApiSpecs'), vis.filter(isSpec)],
     [t('groupActive'), protos.filter(isActive)],
     [t('groupProblems'), protos.filter(isProblem)],
     [t('groupStopped'), protos.filter((x) => !isActive(x) && !isProblem(x))],
@@ -254,7 +261,7 @@ function renderSide() {
     : vis.length === 0 ? `<div class="empty"><b>${t('sideNoMatchTitle')}</b>${t('sideNoMatchBody')}</div>` : '';
   const html = groups.map(([g, xs]) => `<div class="ws-group">${g} · ${xs.length}</div>${xs.map((x) => `
     <button type="button" class="ws-item" data-act="select" data-id="${esc(x.id)}" aria-current="${x.id === ui.selected}">
-      ${avatar(x, 'sm')}<span class="t"><b>${esc(x.name)}</b><span>${kindTag(x)}${x.url ? `:${x.port}` : esc(x.id)}${sideDsHtml(x)}</span></span>${x.comments?.open ? `<span class="cm-badge${x.comments.waitingUser ? ' wait' : ''}" title="${x.comments.waitingUser ? t('sideBadgeTitleWaiting', { open: x.comments.open, waiting: x.comments.waitingUser }) : t('sideBadgeTitle', { open: x.comments.open })}">${x.comments.open}</span>` : ''}${statusHtml(x)}
+      ${avatar(x, 'sm')}<span class="t"><b>${esc(x.name)}</b><span>${kindTag(x)}${x.url ? `:${x.port}` : esc(x.id)}${sideDsHtml(x)}${sideSpecHtml(x)}</span></span>${x.comments?.open ? `<span class="cm-badge${x.comments.waitingUser ? ' wait' : ''}" title="${x.comments.waitingUser ? t('sideBadgeTitleWaiting', { open: x.comments.open, waiting: x.comments.waitingUser }) : t('sideBadgeTitle', { open: x.comments.open })}">${x.comments.open}</span>` : ''}${statusHtml(x)}
     </button>`).join('')}`).join('') + empty;
   const home = loaded && list.length ? `<button type="button" class="ws-item ws-home" data-act="select" data-id="" aria-current="${!ui.selected}">
       <span class="home-ic">${ICON.home}</span><span class="t"><b>${t('home')}</b><span>${t('homeSub')}</span></span>${totalWaitingUser() ? `<span class="cm-badge wait" title="${t('waitingYouTitle')}">${totalWaitingUser()}</span>` : ''}
@@ -490,7 +497,10 @@ function infoHtml(p) {
       : `<span class="muted">${t('infoNoFile', { file: esc(p.instructions.path.split(/[\\/]/).pop()) })}</span>`}${LOCAL && p.valid
       ? ` <button type="button" class="btn sm ghost instr-sync" data-act="sync-instr" data-id="${esc(p.id)}" title="${t('syncInstrTitle')}" ${ui.busy.has(`sync:${p.id}`) ? 'disabled' : ''}>${ICON.restart}${t('syncInstr')}</button>`
       : ''}`],
-    [t('designSystem'), dsRowHtml(p)],
+    // API Spec tidak butuh desain sistem dan sebaliknya: baris disembunyikan kecuali sudah diisi (agar bisa dilepas).
+    ...(!isSpec(p) || p.manifest?.designSystem ? [[t('designSystem'), dsRowHtml(p)]] : []),
+    ...(!isDs(p) || p.manifest?.apiSpec ? [[t('apiSpec'), specRowHtml(p)]] : []),
+    ...(p.manifest?.apiSpec ? [[t('specEndpoints'), specOpsHtml(p)]] : []),
   ];
   const editBtn = LOCAL
     ? `<button type="button" class="btn sm ${p.valid ? 'ghost' : 'primary'}" data-act="edit-manifest" data-id="${esc(p.id)}">${p.valid ? t('edit') : t('fixManifest')}</button>`
@@ -649,6 +659,7 @@ async function refresh(force = false) {
     if (force || key !== lastKey) { lastKey = key; list = next; }
     render();
     if (list.some((x) => x.manifest?.designSystem) && (force || !ds.list || ++ds.tick % 3 === 0)) loadDesignSystems().then(render);
+    if (list.some((x) => x.manifest?.apiSpec) && (force || !spec.list || ++spec.tick % 3 === 0)) loadApiSpecs().then(render);
     if (cm.id && (force || ++cm.tick % 2 === 0)) loadComments();
     if (cm.id && EDIT && (force || ag.state?.running || cm.tick % 2 === 0)) loadAgent();
   } catch (err) {
@@ -811,6 +822,10 @@ document.addEventListener('click', (e) => {
     case 'ds-sync': return p && dsSync(p);
     case 'ds-use': return p && openDsDialog(p);
     case 'ds-detach': return p && dsDetach(p);
+    case 'spec-sync': return p && specSync(p);
+    case 'spec-use': return p && openSpecDialog(p);
+    case 'spec-detach': return p && specDetach(p);
+    case 'spec-docs': return p && specDocs(p);
     case 'add': return openAdd();
     case 'new': return openNew();
     case 'agent-run': return runAgent();
@@ -1283,6 +1298,40 @@ function dsCardHtml(p) {
     </article>`;
 }
 
+/** Chip API Spec pada kartu prototype di Beranda. */
+function specChipHtml(p) {
+  const a = p.manifest?.apiSpec;
+  if (a?.use) {
+    const c = specConsumer(p);
+    return `<span class="h-chip ${c?.outdated ? 'warn' : 'spec'}" title="${t(c?.outdated ? 'specUsesStale' : 'specUses', { id: esc(a.use) })}">⇄ ${esc(a.use)}</span>`;
+  }
+  if (a?.local) return `<span class="h-chip spec" title="${t('specOwnTitle', { file: esc(a.local) })}">⇄ ${t('specOwnChip')}</span>`;
+  return '';
+}
+/** Kartu API Spec di Beranda: jumlah endpoint, pemakai (klik untuk membuka), status sinkron, dan aksi. */
+function specCardHtml(p) {
+  const info = spec.list?.find((x) => x.id === p.id);
+  const users = info?.consumers ?? [];
+  const stale = users.filter((c) => c.outdated);
+  const u = openUrl(p);
+  const act = isActive(p)
+    ? btn('stop', p, { label: t('stop'), icon: ICON.stop })
+    : btn('start', p, { label: ui.busy.has(p.id) ? t('processing') : t('openDocs'), icon: ICON.play, cls: 'primary', disabled: !p.valid });
+  const sync = stale.length && LOCAL
+    ? `<button type="button" class="btn sm" data-act="spec-sync" data-id="${esc(p.id)}" title="${t('specSyncCardTitle', { n: stale.length })}" ${ui.busy.has(`spec:${p.id}`) ? 'disabled' : ''}>${ICON.restart}${t('dsSyncCard', { n: stale.length })}</button>` : '';
+  const meta = info?.error ? `<span class="ds-stale">${esc(info.error)}</span>`
+    : info ? `${t('specOpsCount', { n: info.operations })} · ${users.length ? t('dsUsedBy', { n: users.length }) : t('specUnused')}` : '';
+  return `<article class="h-card spec ${isActive(p) ? 'on' : ''}" data-act="select" data-id="${esc(p.id)}" tabindex="0">
+      <div class="h-card-top">${avatar(p)}<div class="t"><b>${esc(p.name)}</b><span>${kindTag(p)}${esc(p.id)}</span></div>${statusHtml(p)}</div>
+      ${p.description ? `<p class="h-desc">${esc(p.description)}</p>` : ''}
+      <div class="h-meta">
+        ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" class="h-url">${esc(u.replace(/^https?:\/\//, '').replace(/\/$/, ''))} ${ICON.ext}</a>` : ''}<span class="muted">${meta}</span>
+      </div>
+      ${users.length ? `<div class="h-ds-users">${users.map((c) => `<span class="h-chip ${c.outdated ? 'warn' : 'spec'}" data-act="select" data-id="${esc(c.id)}" title="${t(c.outdated ? 'dsConsumerStale' : 'dsConsumerFresh', { name: esc(c.name) })}">${esc(c.id)}${c.outdated ? ' ●' : ''}</span>`).join('')}</div>` : ''}
+      <div class="h-card-actions">${act}${sync}<span class="spacer"></span><span class="h-open">${t('openDetail')}</span></div>
+    </article>`;
+}
+
 const sum = (f) => list.reduce((n, p) => n + (f(p) || 0), 0);
 const totalWaitingUser = () => sum((p) => p.comments?.waitingUser);
 
@@ -1298,6 +1347,7 @@ function homeSkeleton() {
     <section class="home-stats" id="h-stats"></section>
     <section id="h-attn"></section>
     <section id="h-ds"></section>
+    <section id="h-spec"></section>
     <section>
       <div class="log-tools"><h3 class="section-title">${t('homePrototypes')}</h3><span class="spacer"></span><span class="muted" id="h-count"></span></div>
       <div class="home-cards" id="h-cards"></div>
@@ -1313,10 +1363,11 @@ function renderHome() {
   const waitAgent = open - waitUser;
   const problems = list.filter(isProblem).length;
   const dss = list.filter(isDs);
-  const protos = list.filter((p) => !isDs(p));
+  const specs = list.filter(isSpec);
+  const protos = list.filter((p) => !isDs(p) && !isSpec(p));
   const stat = (n, label, cls = '', sub = '') => `<div class="h-stat ${cls}"><b>${n}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
   patch('#h-stats', [
-    stat(protos.length, t('statPrototypes'), '', [problems ? t('statProblems', { n: problems }) : '', dss.length ? t('statDesignSystems', { n: dss.length }) : ''].filter(Boolean).join(' · ')),
+    stat(protos.length, t('statPrototypes'), '', [problems ? t('statProblems', { n: problems }) : '', dss.length ? t('statDesignSystems', { n: dss.length }) : '', specs.length ? t('statApiSpecs', { n: specs.length }) : ''].filter(Boolean).join(' · ')),
     stat(running, t('statusRunning'), running ? 'ok' : ''),
     stat(waitUser, t('waitingYou'), waitUser ? 'warn' : '', t('statWaitingYouSub')),
     stat(waitAgent, t('waitingAgent'), waitAgent ? 'accent' : '', t('statWaitingAgentSub')),
@@ -1330,6 +1381,8 @@ function renderHome() {
     if (isProblem(p)) attn.push({ p, cls: 'err', text: p.valid ? `${LABEL[st(p)]}${p.error ? ` — ${p.error}` : ''}` : t('manifestInvalid') });
     const stale = isDs(p) ? (ds.list?.find((x) => x.id === p.id)?.consumers ?? []).filter((c) => c.outdated) : [];
     if (stale.length) attn.push({ p, cls: 'accent', text: t('attnDsStale', { n: stale.length, ids: stale.map((c) => c.id).join(', ') }) });
+    const specStale = isSpec(p) ? (spec.list?.find((x) => x.id === p.id)?.consumers ?? []).filter((c) => c.outdated) : [];
+    if (specStale.length) attn.push({ p, cls: 'accent', text: t('attnSpecStale', { n: specStale.length, ids: specStale.map((c) => c.id).join(', ') }) });
   }
   patch('#h-attn', attn.length ? `<div class="log-tools"><h3 class="section-title">${t('attnTitle')}</h3></div>
     <div class="h-attn">${attn.map((a) => `<button type="button" class="h-attn-item ${a.cls}" data-act="select" data-id="${esc(a.p.id)}">
@@ -1338,6 +1391,9 @@ function renderHome() {
   patch('#h-ds', dss.length ? `<div class="log-tools"><h3 class="section-title">${t('groupDesignSystems')}</h3><span class="spacer"></span>
       <span class="muted">${t('homeDsSub')}</span></div>
     <div class="home-cards">${dss.map(dsCardHtml).join('')}</div>` : '');
+  patch('#h-spec', specs.length ? `<div class="log-tools"><h3 class="section-title">${t('groupApiSpecs')}</h3><span class="spacer"></span>
+      <span class="muted">${t('homeSpecSub')}</span></div>
+    <div class="home-cards">${specs.map(specCardHtml).join('')}</div>` : '');
   $('#h-count').textContent = t('registeredCount', { n: protos.length });
   const order = [...protos].sort((a, b) => Number(isActive(b)) - Number(isActive(a)) || Number(isProblem(b)) - Number(isProblem(a)));
   patch('#h-cards', order.map((p) => {
@@ -1352,7 +1408,7 @@ function renderHome() {
       <div class="h-meta">
         ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" class="h-url">${esc(u.replace(/^https?:\/\//, '').replace(/\/$/, ''))} ${ICON.ext}</a>` : `<span class="muted">${p.valid ? t('notRunning') : t('invalidLower')}</span>`}
         <span class="spacer"></span>
-        ${dsChipHtml(p)}
+        ${dsChipHtml(p)}${specChipHtml(p)}
         ${c.waitingUser ? `<span class="h-chip warn" title="${t('waitingYourAnswer')}">${t('waitingYouShort', { n: c.waitingUser })}</span>` : ''}
         ${c.open - c.waitingUser > 0 ? `<span class="h-chip accent" title="${t('waitingAgent')}">${t('forAgentShort', { n: c.open - c.waitingUser })}</span>` : ''}
       </div>
@@ -1400,7 +1456,7 @@ const WAIT = { user: ['user', t('waitingYou')], agent: ['agent', t('waitingAgent
 function questionHtml(c, r) {
   const type = r.multi ? 'checkbox' : 'radio';
   const head = `<div class="cm-q-head"><b>${esc(r.author)}</b><span class="cm-q-tag">${r.multi ? t('qPickMany') : t('qPickOne')}</span><span class="cm-meta">${fmtTime(r.createdAt)}</span></div>
-    <p class="cm-text">${esc(r.text)}</p>`;
+    ${mdHtml(r.text)}`;
   if (r.answer || c.status !== 'open' || !EDIT) {
     const chosen = r.answer?.choices ?? [];
     return `<div class="cm-question answered" data-rid="${esc(r.id)}">${head}
@@ -1424,12 +1480,14 @@ function attachmentsHtml(list) {
   if (!list?.length) return '';
   return `<div class="cm-atts">${list.map((a) => `<a href="${esc(attachmentUrl(a))}" target="_blank" rel="noopener" title="${esc(a)}"><img src="${esc(attachmentUrl(a))}" alt="${t('attachmentAlt')}" loading="lazy"></a>`).join('')}</div>`;
 }
-const textHtml = (t) => (t ? `<p class="cm-text">${esc(t)}</p>` : '');
+/** Teks komentar/balasan: Markdown (agent menulis GFM) dirender aman, lihat web/markdown.js. */
+const mdHtml = (text) => `<div class="cm-text md">${renderMarkdown(text)}</div>`;
+const textHtml = (text) => (text ? mdHtml(text) : '');
 
 function replyHtml(c, r) {
   if (r.options) return questionHtml(c, r);
   if (r.answerTo) {
-    return `<div class="cm-reply cm-answer ${r.role === 'agent' ? 'agent' : 'user'}" data-rid="${esc(r.id)}"><b>${esc(r.author)}</b><span>${t('chose')}</span>${(r.choices ?? []).map((x) => `<span class="cm-chip">${esc(x)}</span>`).join('')}<span class="cm-meta">${fmtTime(r.createdAt)}</span>${r.text ? `<p class="cm-text">${esc(r.text)}</p>` : ''}</div>`;
+    return `<div class="cm-reply cm-answer ${r.role === 'agent' ? 'agent' : 'user'}" data-rid="${esc(r.id)}"><b>${esc(r.author)}</b><span>${t('chose')}</span>${(r.choices ?? []).map((x) => `<span class="cm-chip">${esc(x)}</span>`).join('')}<span class="cm-meta">${fmtTime(r.createdAt)}</span>${r.text ? `${mdHtml(r.text)}` : ''}</div>`;
   }
   // Balasan pengguna yang belum ditanggapi agent boleh diedit/dihapus (server juga memeriksanya).
   const changeable = EDIT && r.editable && !isWorking(c);
@@ -1519,7 +1577,7 @@ function commentHtml(c) {
   const cls = `cm ${c.status}${collapsed ? ' collapsed' : ''}${working ? ' working' : ''}${cm.replyTo === c.id ? ' replying' : ''}${c.waitingFor === 'user' ? ' needs-you' : ''}`;
   if (collapsed) {
     return `<article class="${cls}" data-cid="${esc(c.id)}">${head}
-      ${c.text ? `<p class="cm-text cm-clamp">${esc(c.text)}</p>` : ''}
+      ${c.text ? `<p class="cm-text cm-clamp">${esc(markdownToPlain(c.text))}</p>` : ''}
       ${collapsedSummary(c)}
     </article>`;
   }
@@ -1542,7 +1600,7 @@ function commentHtml(c) {
     ${body}
     ${attachmentsHtml(c.attachments)}
     ${c.replies.map((r) => replyHtml(c, r)).join('')}
-    ${c.status === 'resolved' ? `<div class="cm-res">✓ ${c.resolvedBy ? t('resolvedBy', { who: esc(c.resolvedBy) }) : t('resolved')}${c.resolvedAt ? ` · ${fmtTime(c.resolvedAt)}` : ''}${c.resolution ? `<p class="cm-text">${esc(c.resolution)}</p>` : ''}</div>` : ''}
+    ${c.status === 'resolved' ? `<div class="cm-res">✓ ${c.resolvedBy ? t('resolvedBy', { who: esc(c.resolvedBy) }) : t('resolved')}${c.resolvedAt ? ` · ${fmtTime(c.resolvedAt)}` : ''}${c.resolution ? mdHtml(c.resolution) : ''}</div>` : ''}
     ${actions}
   </article>`;
 }
@@ -2037,6 +2095,15 @@ function agentFinished(run) {
       const stale = (ds.list?.find((x) => x.id === p.id)?.consumers ?? []).filter((c) => c.outdated);
       if (stale.length) toast(t('dsChangedToast', { n: stale.length, ids: stale.map((c) => c.id).join(', ') }));
       ag.lastHtml = ''; renderAgent(); render();
+    });
+  }
+  if (p && p.manifest?.apiSpec && run?.checkpoint?.changes?.length) {
+    // Spec bisa berubah: muat ulang endpoint; untuk API Spec ingatkan untuk menyebarkan ke pemakai.
+    spec.ops = {};
+    loadApiSpecs().then(() => {
+      const stale = isSpec(p) ? (spec.list?.find((x) => x.id === p.id)?.consumers ?? []).filter((c) => c.outdated) : [];
+      if (stale.length) toast(t('specChangedToast', { n: stale.length, ids: stale.map((c) => c.id).join(', ') }));
+      render();
     });
   }
   cm.lastHtml = '';
@@ -2598,6 +2665,256 @@ $('#ds-form').addEventListener('submit', async (e) => {
     go.disabled = false;
   }
 });
+// ---------- API Spec ----------
+// Daftar API Spec + status salinan di tiap pemakai (GET /api/api-specs), dan endpoint dari spec
+// yang berlaku untuk prototype terpilih (GET /api/prototypes/:id/api-spec). Pola sama dengan desain sistem.
+const spec = { list: null, locals: null, tick: 0, ops: {}, loading: new Map(), open: new Set(), dlgFor: null, mode: 'shared', cands: [] };
+async function loadApiSpecs() {
+  try {
+    const r = await api('GET', '/api/api-specs');
+    spec.list = r.apiSpecs;
+    spec.locals = r.locals ?? [];
+  } catch { /* daemon sedang tidak terjangkau */ }
+  const p = byId(ui.selected);
+  if (p?.manifest?.apiSpec) await loadSpecOps(p.id);
+}
+/**
+ * Muat endpoint satu prototype. Permintaan yang sedang berjalan dipakai bersama (Promise yang sama),
+ * jangan mengembalikan Promise yang langsung selesai: render → .then(render) akan berputar terus
+ * sebagai microtask dan membekukan tab.
+ */
+function loadSpecOps(id) {
+  const running = spec.loading.get(id);
+  if (running) return running;
+  const job = api('GET', `/api/prototypes/${enc(id)}/api-spec`)
+    .then((r) => { spec.ops[id] = r; }, (err) => { spec.ops[id] = { spec: null, error: err.message }; })
+    .finally(() => spec.loading.delete(id));
+  spec.loading.set(id, job);
+  return job;
+}
+const specConsumer = (p) => spec.list?.find((x) => x.id === p.manifest?.apiSpec?.use)?.consumers.find((x) => x.id === p.id);
+
+/** Penanda API Spec di item sidebar: jumlah pemakai, spec yang dipakai, atau spec sendiri. */
+function sideSpecHtml(p) {
+  const a = p.manifest?.apiSpec;
+  if (!a) return '';
+  if (a.source) {
+    const info = spec.list?.find((x) => x.id === p.id);
+    if (!info) return '';
+    const stale = info.consumers.filter((c) => c.outdated).length;
+    return ` · ${t('specConsumers', { n: info.consumers.length })}${stale ? `<span class="ds-mark stale" title="${t('specStaleTitle', { n: stale })}">●</span>` : ''}`;
+  }
+  if (a.use) {
+    const c = specConsumer(p);
+    return `<span class="ds-mark spec${c?.outdated ? ' stale' : ''}" title="${t(c?.outdated ? 'specUsesStale' : 'specUses', { id: esc(a.use) })}">⇄</span>`;
+  }
+  return `<span class="ds-mark spec" title="${t('specOwnTitle', { file: esc(a.local) })}">⇄</span>`;
+}
+
+function specRowHtml(p) {
+  const a = p.manifest?.apiSpec;
+  const dis = ui.busy.has(`spec:${p.id}`) ? 'disabled' : '';
+  const b = (act, label, title, icon = '') => LOCAL
+    ? ` <button type="button" class="btn sm ghost ds-btn" data-act="${act}" data-id="${esc(p.id)}" title="${esc(title)}" ${dis}>${icon}${label}</button>` : '';
+  if (a?.source) {
+    const tag = `<span class="type-tag spec">${t('specTag')}</span>`;
+    const info = spec.list?.find((x) => x.id === p.id);
+    if (!info) return tag;
+    const stale = info.consumers.filter((c) => c.outdated).length;
+    const users = info.consumers.length
+      ? `${t('dsUsedBy', { n: info.consumers.length })}${stale ? ` · <span class="ds-stale">${t('dsNeedSyncCount', { n: stale })}</span>` : ''}`
+      : `<span class="muted">${t('specUnused')}</span>`;
+    const docs = info.docsOutdated ? `<br><span class="ds-stale">${t('specDocsOutdated')}</span>${b('spec-docs', t('specDocsUpdate'), t('specDocsUpdateTitle'), ICON.restart)}` : '';
+    return `${tag} <span class="mono muted">${esc(info.file)}</span> · ${users}${info.consumers.length ? b('spec-sync', t('dsSyncBtn'), t('specSyncAllTitle', { id: p.id }), ICON.restart) : ''}${docs}`;
+  }
+  if (a?.use) {
+    const info = spec.list?.find((x) => x.id === a.use);
+    const c = info?.consumers.find((x) => x.id === p.id);
+    const name = info
+      ? `<button type="button" class="ds-link" data-act="select" data-id="${esc(a.use)}" title="${t('specOpen')}">${esc(info.name)}</button>`
+      : `<code>${esc(a.use)}</code>${spec.list ? ` <span class="ds-stale">${t('specNotRegistered')}</span>` : ''}`;
+    const state = !c ? '' : c.state === 'source-missing' ? ` · <span class="ds-stale">${t('specSourceMissing')}</span>`
+      : c.outdated ? ` · <span class="ds-stale">${t('dsNeedsSync')}</span>` : ` · <span class="muted">${t('dsUpToDate')}</span>`;
+    return `${name} <span class="mono muted">${esc(c?.file ?? `${a.dir ?? 'api'}/`)}</span>${state}${c ? b('spec-sync', t('syncInstr'), t('specSyncOneTitle', { id: p.id }), ICON.restart) : ''}${b('spec-use', t('dsChange'), t('specChangeTitle'))}${b('spec-detach', t('dsDetach'), t('specDetachSharedTitle'))}`;
+  }
+  if (a?.local) {
+    const info = spec.locals?.find((x) => x.id === p.id);
+    const st = info && !info.exists ? ` <span class="ds-stale">${t('notFound')}</span>` : '';
+    return `<span class="muted">${t('dsOwnLabel')}</span> <span class="mono">${esc(a.local)}</span>${st}${b('spec-use', t('dsChange'), t('specChangeTitle'))}${b('spec-detach', t('dsDetach'), t('specDetachLocalTitle'))}`;
+  }
+  return `<span class="muted">—</span>${p.valid ? b('spec-use', t('dsSetUp'), t('specSetUpTitle')) : ''}`;
+}
+
+/** Daftar endpoint (bisa dibuka-tutup) dari spec yang berlaku untuk prototype. */
+function specOpsHtml(p) {
+  const r = spec.ops[p.id];
+  if (r === undefined) {
+    // Jadwalkan render ulang hanya sekali per permintaan, saat datanya benar-benar tiba.
+    if (!spec.loading.has(p.id)) loadSpecOps(p.id).then(render);
+    return `<span class="muted">${t('loading')}</span>`;
+  }
+  if (!r.spec) return `<span class="ds-stale">${esc(r.error ?? '')}</span>`;
+  const ops = r.spec.operations;
+  if (!ops.length) return `<span class="muted">${t('specNoOps', { title: esc(r.spec.title) })}</span>`;
+  const items = ops.map((o) => `<li${o.deprecated ? ' class="dep"' : ''}><span class="m ${esc(o.method.toLowerCase())}">${esc(o.method)}</span><code>${esc(o.path)}</code>${o.summary ? `<span class="muted">${esc(o.summary)}</span>` : ''}</li>`).join('');
+  const head = t('specOpsSummary', { n: ops.length, title: esc(r.spec.title), version: r.spec.version ? ` v${esc(r.spec.version)}` : '' });
+  return `<details class="spec-ops" data-id="${esc(p.id)}"${spec.open.has(p.id) ? ' open' : ''}><summary>${head}</summary><ul>${items}</ul></details>`;
+}
+// Ingat buka/tutup daftar endpoint agar tidak tertutup lagi saat panel diperbarui.
+document.addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.classList.contains('spec-ops')) return;
+  if (d.open) spec.open.add(d.dataset.id); else spec.open.delete(d.dataset.id);
+}, true);
+
+async function specAction(p, fn) {
+  const key = `spec:${p.id}`;
+  if (ui.busy.has(key)) return;
+  ui.busy.add(key);
+  render();
+  try { await fn(); } catch (err) { toast(err.message, true); } finally {
+    ui.busy.delete(key);
+    spec.ops = {};
+    await loadApiSpecs();
+    await refresh(true);
+  }
+}
+function specSync(p) {
+  return specAction(p, async () => {
+    const { results } = await api('POST', `/api/prototypes/${enc(p.id)}/api-spec/sync`);
+    const failed = results.filter((r) => r.error);
+    const changed = results.filter((r) => r.action === 'created' || r.action === 'updated');
+    if (failed.length) toast(t('dsSyncFailed', { list: failed.map((r) => `${r.id} (${r.error})`).join(', ') }), true);
+    else if (!results.length) toast(t('specNoConsumers'));
+    else toast(changed.length ? t('specSyncedTo', { ids: changed.map((r) => r.id).join(', ') }) : t('dsAllCopiesUpToDate'));
+  });
+}
+function specDocs(p) {
+  return specAction(p, async () => {
+    const r = await api('POST', `/api/prototypes/${enc(p.id)}/api-spec/docs`);
+    const changed = r.files.filter((f) => f.action === 'updated' || f.action === 'created').map((f) => f.file);
+    toast(changed.length ? t('specDocsUpdated', { files: changed.join(', ') }) : t('dsAllCopiesUpToDate'));
+    if (changed.length && p.id === ui.selected) { previewNonce++; render(); } // muat ulang pratinjau docs
+  });
+}
+async function specDetach(p) {
+  const a = p.manifest?.apiSpec ?? {};
+  const ok = await confirmDialog({
+    title: t('specDetachConfirmTitle', { name: p.name }),
+    body: a.local ? t('specDetachConfirmLocal', { file: a.local }) : t('specDetachConfirmShared', { id: a.use, dir: a.dir ?? 'api' }),
+    ok: t('dsDetach'),
+  });
+  if (!ok) return;
+  return specAction(p, async () => {
+    await api('DELETE', `/api/prototypes/${enc(p.id)}/api-spec`);
+    toast(a.local ? t('specDetachedLocal', { name: p.name }) : t('specDetachedShared', { name: p.name, id: a.use }));
+  });
+}
+async function openSpecDialog(p) {
+  if (!LOCAL) return toast(RO_TITLE, true);
+  await loadApiSpecs();
+  const cur = p.manifest?.apiSpec ?? {};
+  const opts = (spec.list ?? []).filter((x) => x.id !== p.id);
+  spec.dlgFor = p.id;
+  $('#spec-form').reset();
+  $('#spec-err').hidden = true;
+  $('#spec-sub').textContent = t('specDialogSub', { name: p.name });
+  $('#spec-pick').innerHTML = opts.map((x) => `<option value="${esc(x.id)}">${esc(x.name)} (${esc(x.id)})</option>`).join('');
+  if (cur.use && opts.some((x) => x.id === cur.use)) $('#spec-pick').value = cur.use;
+  $('#spec-dir').value = cur.use && cur.dir ? cur.dir : '';
+  $('#spec-none').hidden = opts.length > 0;
+  $('#spec-pick-row').hidden = $('#spec-dir-row').hidden = !opts.length;
+  $('#spec-file').value = cur.local ?? '';
+  spec.cands = [];
+  renderSpecCands();
+  setSpecMode(cur.local || !opts.length ? 'local' : 'shared');
+  $('#dlg-spec').showModal();
+  api('GET', `/api/prototypes/${enc(p.id)}/api-spec/candidates`).then((r) => {
+    if (spec.dlgFor !== p.id) return;
+    spec.cands = r.candidates;
+    renderSpecCands();
+  }).catch(() => {});
+}
+function renderSpecCands() {
+  const cur = $('#spec-file').value.trim();
+  $('#spec-cands').innerHTML = spec.cands.length
+    ? `<span class="lbl">${t('specCandidates')}</span>${spec.cands.map((x) => `<button type="button" class="ds-cand" data-path="${esc(x)}" aria-pressed="${x === cur}">${esc(x)}</button>`).join('')}`
+    : '';
+}
+function setSpecMode(m) {
+  spec.mode = m;
+  for (const b of $$('#spec-mode button')) b.setAttribute('aria-pressed', String(b.dataset.val === m));
+  $('#spec-shared').hidden = m !== 'shared';
+  $('#spec-local').hidden = m !== 'local';
+  $('#spec-go').disabled = m === 'shared' && !(spec.list ?? []).some((x) => x.id !== spec.dlgFor);
+}
+$('#spec-mode').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-val]');
+  if (b) setSpecMode(b.dataset.val);
+});
+$('#spec-cands').addEventListener('click', (e) => {
+  const b = e.target.closest('.ds-cand');
+  if (!b) return;
+  $('#spec-file').value = b.dataset.path;
+  renderSpecCands();
+});
+$('#spec-file').addEventListener('input', renderSpecCands);
+$('#spec-file-browse').addEventListener('click', async (e) => {
+  const p = byId(spec.dlgFor);
+  if (!p) return;
+  const paths = await pickFromOs(e.currentTarget, 'file', { title: t('pickSpecFile'), initial: p.path });
+  if (!paths?.length) return;
+  const rel = relInside(p.path, paths[0]);
+  if (!rel) return toast(t('mustBeInside', { path: p.path }), true);
+  $('#spec-file').value = rel;
+  renderSpecCands();
+});
+$('#spec-dir-browse').addEventListener('click', async (e) => {
+  const p = byId(spec.dlgFor);
+  if (!p) return;
+  const paths = await pickFromOs(e.currentTarget, 'folder', { title: t('pickSpecCopyFolder'), initial: p.path });
+  if (!paths?.length) return;
+  const rel = relInside(p.path, paths[0]);
+  if (!rel) return toast(rel === '' ? t('pickSubfolder') : t('mustBeInside', { path: p.path }), true);
+  $('#spec-dir').value = rel;
+});
+$('#spec-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const p = byId(spec.dlgFor);
+  if (!p) return $('#dlg-spec').close();
+  const go = $('#spec-go');
+  go.disabled = true;
+  $('#spec-err').hidden = true;
+  try {
+    if (spec.mode === 'local') {
+      const file = $('#spec-file').value.trim();
+      if (!file) throw new Error(t('specNeedFile'));
+      const r = await api('PUT', `/api/prototypes/${enc(p.id)}/api-spec`, { local: file });
+      $('#dlg-spec').close();
+      if (!r.exists) toast(t('specLocalMissing', { file: r.file }), true);
+      else if (r.error) toast(t('specLocalInvalid', { file: r.file, error: r.error }), true);
+      else toast(t('specLocalSet', { name: p.name, file: r.file, n: r.operations }));
+    } else {
+      const body = { id: $('#spec-pick').value };
+      const dir = $('#spec-dir').value.trim();
+      if (dir) body.dir = dir;
+      const r = await api('PUT', `/api/prototypes/${enc(p.id)}/api-spec`, body);
+      $('#dlg-spec').close();
+      toast(t('specUsing', { name: p.name, id: r.apiSpec, file: r.file }));
+    }
+    spec.ops = {};
+    await loadApiSpecs();
+    refresh(true);
+  } catch (err) {
+    const el = $('#spec-err');
+    el.textContent = err.message;
+    el.hidden = false;
+  } finally {
+    go.disabled = false;
+  }
+});
+$$('#dlg-spec [data-close]').forEach((b) => b.addEventListener('click', () => $('#dlg-spec').close()));
+
 // ---------- Ekspor halaman (PNG / JPG / PDF) ----------
 // Dirender ulang oleh daemon dengan Edge/Chrome headless (GET /api/prototypes/:id/export) pada
 // ukuran jendela pratinjau saat ini, jadi hasilnya sama dengan yang tampil tetapi bisa seluruh halaman.
@@ -2828,9 +3145,11 @@ $('#ds-dir-browse').addEventListener('click', async (e) => {
 });
 
 // ---------- Dialog buat prototype baru ----------
-const nw = { template: 'static', workspace: '', dsWorkspace: '' };
-/** Folder induk default untuk template terpilih: desain sistem dipisah dari prototype. */
-const nwParent = () => (nw.template === 'design-system' ? nw.dsWorkspace || nw.workspace : nw.workspace);
+const nw = { template: 'static', workspace: '', dsWorkspace: '', apiWorkspace: '' };
+/** Folder induk default untuk template terpilih: desain sistem dan API Spec dipisah dari prototype. */
+const nwParent = () => (nw.template === 'design-system' ? nw.dsWorkspace || nw.workspace
+  : nw.template === 'api-spec' ? nw.apiWorkspace || nw.workspace
+  : nw.workspace);
 
 function openNew(template = 'static') {
   if (!LOCAL) return toast(RO_TITLE, true);
@@ -2838,10 +3157,19 @@ function openNew(template = 'static') {
   $('#new-err').hidden = true;
   nw.parent = null;
   fillNewDs();
+  fillNewSpec();
   setTemplate(template);
   $('#dlg-new').showModal();
   $('#new-id').focus();
   loadDesignSystems().then(() => { fillNewDs(); setTemplate(nw.template); });
+  loadApiSpecs().then(() => { fillNewSpec(); setTemplate(nw.template); });
+}
+/** Pilihan API Spec di dialog Baru; pilihan yang sedang dipilih dipertahankan. */
+function fillNewSpec() {
+  const sel = $('#new-spec');
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">${t('noApiSpec')}</option>` + (spec.list ?? []).map((x) => `<option value="${esc(x.id)}">${esc(x.name)} (${esc(x.id)})</option>`).join('');
+  sel.value = (spec.list ?? []).some((x) => x.id === cur) ? cur : '';
 }
 /** Pilihan desain sistem di dialog Baru; pilihan yang sedang dipilih dipertahankan. */
 function fillNewDs() {
@@ -2855,7 +3183,8 @@ function setTemplate(tpl) {
   for (const b of $$('#new-tpl button')) b.setAttribute('aria-pressed', String(b.dataset.val === tpl));
   $('#new-html-row').hidden = tpl !== 'static';
   $('#new-install-row').hidden = !tpl.startsWith('vite');
-  $('#new-ds-row').hidden = tpl === 'design-system' || !ds.list?.length;
+  $('#new-ds-row').hidden = tpl === 'design-system' || tpl === 'api-spec' || !ds.list?.length;
+  $('#new-spec-row').hidden = tpl === 'design-system' || tpl === 'api-spec' || !spec.list?.length;
   newHint();
 }
 function newHint() {
@@ -2865,6 +3194,8 @@ function newHint() {
   $('#new-dir').placeholder = base ? `${base}${sep}${id}` : '';
   $('#new-hint').textContent = nw.template === 'design-system'
     ? t('newHintDs')
+    : nw.template === 'api-spec'
+    ? t('newHintSpec')
     : nw.template === 'static'
       ? t('newHintStatic')
       : t('newHintVite');
@@ -2891,7 +3222,9 @@ $('#new-form').addEventListener('submit', async (e) => {
   if (dir) body.dir = dir;
   if (nw.template.startsWith('vite')) body.install = $('#new-install').checked;
   const dsId = $('#new-ds').value;
-  if (dsId && nw.template !== 'design-system') body.designSystem = dsId;
+  if (dsId && nw.template !== 'design-system' && nw.template !== 'api-spec') body.designSystem = dsId;
+  const specId = $('#new-spec').value;
+  if (specId && nw.template !== 'design-system' && nw.template !== 'api-spec') body.apiSpec = specId;
   const file = nw.template === 'static' ? $('#new-html').files[0] : null;
   $('#new-err').hidden = true;
   go.disabled = true;
@@ -2906,6 +3239,7 @@ $('#new-form').addEventListener('submit', async (e) => {
     else if (r.designSystem?.link?.action === 'skipped' && r.designSystem.link.note) toast(t('createdNote', { id: r.id, note: r.designSystem.link.note }), true);
     else toast(t('createdAt', { id: r.id, path: r.path }));
     if (r.designSystem || r.template === 'design-system') await loadDesignSystems();
+    if (r.apiSpec || r.template === 'api-spec') await loadApiSpecs();
     refresh(true);
   } catch (err) {
     showNewErr(err.message, err.details);
@@ -2927,12 +3261,15 @@ function commands() {
     out.push({ ic: '⌂', label: t('home'), grp: GEN, run: () => select('') });
     out.push({ ic: '+', label: t('cmdNewPrototype'), grp: GEN, run: () => openNew() });
     out.push({ ic: '◇', label: t('cmdNewDs'), grp: GEN, run: () => openNew('design-system') });
+    out.push({ ic: '⇄', label: t('cmdNewSpec'), grp: GEN, run: () => openNew('api-spec') });
     out.push({ ic: '⇲', label: t('cmdRegister'), grp: GEN, run: () => openAdd() });
   }
   for (const p of list) {
     out.push({ ic: '→', label: t('cmdOpen', { name: p.name }), grp: p.id, run: () => select(p.id) });
     if (LOCAL && !p.valid) out.push({ ic: '!', label: t('cmdFixManifest', { name: p.name }), grp: p.id, run: () => openManifestEditor(p) });
     if (LOCAL && p.manifest?.designSystem) out.push({ ic: '◇', label: p.manifest.designSystem.source ? t('cmdDsPush', { name: p.name }) : t('cmdDsSync', { name: p.name }), grp: p.id, run: () => dsSync(p) });
+    const as = p.manifest?.apiSpec;
+    if (LOCAL && (as?.source || as?.use)) out.push({ ic: '⇄', label: as.source ? t('cmdSpecPush', { name: p.name }) : t('cmdSpecSync', { name: p.name }), grp: p.id, run: () => specSync(p) });
     if (EDIT && p.valid) {
       if (isActive(p)) {
         out.push({ ic: '■', label: t('cmdStop', { name: p.name }), grp: p.id, run: () => run('stop', p) });
@@ -3224,7 +3561,7 @@ api('GET', '/api/health')
   .then((h) => {
     lang.fromEnv = !!h.lang?.fromEnv;
     if (applyLang(h.lang?.setting ?? 'auto')) return; // bahasa berubah: halaman dimuat ulang
-    nw.workspace = h.workspace ?? ''; nw.dsWorkspace = h.dsWorkspace ?? ''; wn.version = h.version;
+    nw.workspace = h.workspace ?? ''; nw.dsWorkspace = h.dsWorkspace ?? ''; nw.apiWorkspace = h.apiWorkspace ?? ''; wn.version = h.version;
     const lanMode = h.lanMode ?? (h.lan ? 'all' : 'off');
     daemonLan = lanMode;
     if (setAccess(h.access ?? (LOCAL_HOST ? 'local' : 'none'))) refresh(true);

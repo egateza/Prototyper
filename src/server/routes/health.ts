@@ -18,6 +18,8 @@ export interface HealthResponse {
   workspace: string;
   /** Folder induk default desain sistem baru. */
   dsWorkspace: string;
+  /** Folder induk default API Spec baru (tidak ada di daemon lama). */
+  apiWorkspace?: string;
   /** Hak akses peminta: `local` (komputer ini), `device` (HP terpasang), `none`. Tidak ada di daemon lama. */
   access?: Access;
   /** Nama perangkat terpasang (bila access = `device`). */
@@ -34,7 +36,7 @@ export function healthLanMode(h: Pick<HealthResponse, 'lan' | 'lanMode'>): LanMo
   return h.lanMode ?? (h.lan ? 'all' : 'off');
 }
 
-export const healthRoutes: FastifyPluginAsync<{ startedAt: number; lanMode: LanMode; home: string; workspace: string; dsWorkspace: string; version: () => string; lang: () => LangState }> = async (
+export const healthRoutes: FastifyPluginAsync<{ startedAt: number; lanMode: LanMode; home: string; workspace: string; dsWorkspace: string; apiWorkspace: string; version: () => string; lang: () => LangState }> = async (
   app,
   opts,
 ) => {
@@ -50,6 +52,7 @@ export const healthRoutes: FastifyPluginAsync<{ startedAt: number; lanMode: LanM
       home: known ? opts.home : '',
       workspace: known ? opts.workspace : '',
       dsWorkspace: known ? opts.dsWorkspace : '',
+      apiWorkspace: known ? opts.apiWorkspace : '',
       access: req.access,
       ...(req.device ? { device: req.device.name } : {}),
       lang: { ...opts.lang(), requestLocale: req.locale },

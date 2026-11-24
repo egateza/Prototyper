@@ -162,7 +162,7 @@ export async function buildApp({ config, logger = false, onShutdown, agentComman
     await runtime.stopAll();
   });
 
-  await app.register(healthRoutes, { prefix: '/api', startedAt, lanMode: config.lanMode, home: config.home, workspace: config.workspace, dsWorkspace: config.dsWorkspace, version: () => ctx.web.version, lang: () => ctx.lang });
+  await app.register(healthRoutes, { prefix: '/api', startedAt, lanMode: config.lanMode, home: config.home, workspace: config.workspace, dsWorkspace: config.dsWorkspace, apiWorkspace: config.apiWorkspace, version: () => ctx.web.version, lang: () => ctx.lang });
   await app.register(settingsRoutes, {
     prefix: '/api',
     home: config.home,

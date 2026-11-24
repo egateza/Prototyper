@@ -3,7 +3,8 @@ import path from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Config } from './config.js';
-import { AppError, errorMessage } from './errors.js';
+import { ownSpecFile, readMarkdownScript, readSpec, SPEC_JSON_PATH, SPEC_MARKDOWN_PATH } from './apispec.js';
+import { AppError, errorBody, errorMessage } from './errors.js';
 import { EMBED_PATH, injectEmbedTag, injectViewportMeta, payloadToString, readEmbedScript } from './embed.js';
 import { isDirectory } from './fsutil.js';
 import { LIVERELOAD_PATH, LiveReload } from './livereload.js';
@@ -314,7 +315,7 @@ export class Runtime {
     logs.system(lt(host === LAN_HOST ? 'logStartLan' : 'logStart', { type: m.type, port }));
 
     try {
-      if (m.type === 'static') await this.startStatic(run, p.path, m.static, logs);
+      if (m.type === 'static') await this.startStatic(run, p.path, m.static, logs, ownSpecFile(m));
       else await this.startCommand(run, p.path, m.command, logs);
     } catch (err) {
       run.status = 'failed';
@@ -325,7 +326,7 @@ export class Runtime {
     return this.info(p.id);
   }
 
-  private async startStatic(run: Run, dir: string, cfg: StaticConfig, logs: LogStore): Promise<void> {
+  private async startStatic(run: Run, dir: string, cfg: StaticConfig, logs: LogStore, specFile: string | null = null): Promise<void> {
     const root = path.resolve(dir, cfg.root);
     if (!(await isDirectory(root))) throw new Error(lt('staticRootMissing', { path: root }));
     const server = Fastify({ logger: false, forceCloseConnections: true });
@@ -342,6 +343,19 @@ export class Runtime {
           return reply.code(404).type('text/plain; charset=utf-8').send(t('notFound404'));
         }
       });
+      if (specFile) {
+        // API Spec / spec sendiri: dokumen OpenAPI sebagai JSON (YAML diparse di sini, jadi halaman
+        // dokumentasi tidak butuh parser YAML). Dibaca ulang tiap request agar selalu terbaru.
+        server.get(SPEC_JSON_PATH, async (_req, reply) => {
+          const r = await readSpec(dir, specFile);
+          reply.header('Cache-Control', 'no-store');
+          if (r.doc) return reply.send(r.doc);
+          return reply.code(r.exists ? 422 : 404).send(errorBody(r.exists ? 'INVALID_SPEC' : 'NOT_FOUND', r.error ?? ''));
+        });
+        server.get(SPEC_MARKDOWN_PATH, async (_req, reply) =>
+          reply.type('application/javascript; charset=utf-8').header('Cache-Control', 'no-store').send(await readMarkdownScript()),
+        );
+      }
       const liveReload = cfg.inject && cfg.liveReload;
       if (cfg.inject) {
         // Skrip komentar-elemen untuk pratinjau Web UI; disisipkan ke setiap respons HTML.

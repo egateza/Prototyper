@@ -49,7 +49,8 @@ Urutan yang disarankan:
 
 1. Verifikasi yang tersisa di atas.
 2. **MCP server**.
-3. Lanjutan #3 dan #4 (daftar di bawah), sesuai kebutuhan.
+3. **#6 API Spec**: tahap A selesai; berikutnya tahap B (mock server).
+4. Lanjutan #3 dan #4 (daftar di bawah), sesuai kebutuhan.
 
 ### #1 Membuat prototype baru
 
@@ -81,6 +82,72 @@ Dasar selesai (Claude dan Codex teruji, Gemini/Copilot eksperimental). Belum:
 ### MCP server
 
 - Di atas HTTP API yang sama (prototype + komentar + run agent), untuk agent tanpa akses shell (mis. Claude Desktop); termasuk tool `get_comment_context`.
+
+### #6 API Spec
+
+Kontrak API (OpenAPI) yang dipakai bersama beberapa prototype, dengan pola yang sama seperti desain sistem (DESIGN.md §10h). Hubungannya **dua arah**: prototype mengikuti spec, dan kebutuhan prototype bisa diajukan kembali ke spec. Rancangan rinci akan masuk DESIGN.md §10i.
+
+| | Desain sistem | API Spec |
+|---|---|---|
+| Sumber | `new <id> -t design-system` | `new <id> -t api-spec` → `openapi.yaml` + halaman dokumentasi sebagai pratinjau |
+| Manifest sumber | `designSystem.source: true`, `files` | `apiSpec.source: true`, `file` (default `openapi.yaml`) |
+| Manifest pemakai | `designSystem.use`, `dir` | `apiSpec.use`, `dir` (default `api`) |
+| Punya sendiri | `designSystem.local` | `apiSpec.local` (spec yang sudah ada di folder prototype) |
+| CLI | `ds use/sync/detach/local/list` | `api use/sync/detach/local/list` |
+| Folder spec baru | `PROTOTYPER_DS_WORKSPACE` | `PROTOTYPER_API_WORKSPACE` (`<HOME>/api-specs`) |
+
+Keputusan awal (bisa diubah sebelum tahap A dimulai):
+
+- Format **OpenAPI 3.1** (YAML/JSON) saja; GraphQL tidak dalam cakupan. Dependensi baru: `yaml`.
+- MVP: satu prototype memakai **satu** spec (`apiSpec.use: "<id>"`), sama dengan desain sistem. Bila perlu beberapa spec, `use` bisa diperluas menerima array (subfolder per spec `api/<spec-id>/`) tanpa merusak manifest lama.
+- Pratinjau spec = halaman dokumentasi buatan sendiri (offline, mode static) agar komentar elemen tetap jalan; bukan Swagger UI/Redoc dari CDN. Spec dibaca lewat `/__prototyper/api-spec.json` di server static (YAML diparse di server).
+- Salinan, bukan tautan (sama seperti desain sistem): prototype tetap mandiri dan bisa di-commit.
+
+#### Tahap A — Dasar: spec bersama (spec → prototype) — selesai (MVP)
+
+- [x] Skema manifest `apiSpec` (`source` / `use` / `local` saling eksklusif) + `npm run schema`
+- [x] `src/core/apispec.ts`: baca & validasi spec (struktur dasar OpenAPI 3.x), daftar operasi, salin ke pemakai, status per pemakai (`ok` / `outdated` / `missing` / `source-missing`)
+- [x] Template `api-spec` (`src/core/apispectemplate.ts`): contoh `openapi.yaml` (mis. produk & transaksi sembako) + `index.html` dokumentasi yang merender spec
+- [x] CLI `prototyper api list|show|use|sync|status|local|detach` (`src/cli/apispec.ts`), `new … --api-spec <id>`
+- [x] Route: `GET /api-specs`, `GET|PUT|DELETE /prototypes/:id/api-spec`, `GET …/api-spec/candidates`, `POST …/api-spec/sync`
+- [x] Blok petunjuk di `AGENTS.md` pemakai (`agentfiles.ts`): pakai endpoint & field dari `api/`, jangan mengarang; kebutuhan baru ditambahkan di API Spec lalu `api sync` (diganti `api propose` di tahap C). Blok di spec: cara mengubah spec dan menyebarkannya
+- [x] Web UI: label **API Spec** di sidebar & tray, panel spec (daftar endpoint, pemakai, status, tombol Sinkronkan), pilihan spec di dialog **Baru**
+- [x] i18n (id + en) untuk semua teks, tes core + route + CLI, `examples/sembako-api`
+- [x] DESIGN.md §10i
+- [ ] Entri `web/whatsnew.json` (saat naik versi)
+
+#### Tahap B — Mock server (prototype terasa "hidup")
+
+- [ ] Prototype static yang memakai spec melayani `/__api/*` dari `example`/`examples` di spec (same origin, tanpa CORS); cocokkan path + method, pilih contoh lewat header `Prefer: example=<nama>` atau query `?__example=`
+- [ ] Status selain 200 untuk menguji tampilan error/kosong (`Prefer: code=404`)
+- [ ] Opsi manifest `apiSpec.mock` (default `true`, mis. `{ "basePath": "/__api", "delayMs": 0 }`)
+- [ ] Generate `api/client.js` (fungsi fetch per `operationId`, ke base path mock) + JSDoc typedef dari schema
+- [ ] Panel log request mock di Web UI (bersebelahan dengan log prototype)
+- [ ] Mode command (Vite): mock di port sendiri dari rentang prototype + petunjuk `server.proxy`; ditunda bila rumit
+
+#### Tahap C — Dua arah: kebutuhan prototype → spec
+
+- [ ] **Deteksi celah**: mock mencatat request yang tidak cocok dengan spec (endpoint tidak ada, parameter/field body tak dikenal) ke `.prototyper/api-gaps.json` pemakai; `prototyper api gaps <spec|prototype> --json`; badge di panel spec
+- [ ] **Usulan**: `prototyper api propose <spec> --from <prototype> "butuh …"` (juga dari celah: `--gap <n>`) → komentar di prototype spec, giliran agent, dengan tautan ke prototype peminta; tombol **Ajukan ke spec** di Web UI
+- [ ] Keputusan atas usulan tercatat di `DECISIONS.md` spec (memakai alur komentar yang ada); balasan/penutupan ikut terlihat dari prototype peminta
+- [ ] `comments context` menyertakan bagian spec yang relevan (operasi yang dirujuk komentar)
+
+#### Tahap D — Perubahan spec → pemakai terdampak
+
+- [ ] Diff antara salinan pemakai dan spec terbaru saat `api sync`: endpoint/field ditambah, dihapus, tipe berubah; tandai *breaking* vs aman
+- [ ] Hanya pemakai yang benar-benar memakai operasi terdampak (dilihat dari `client.js` / log mock / pencarian path di kode) yang diberi **komentar otomatis** giliran agent, mis. "`GET /produk` kehilangan field `stok`; sesuaikan UI"
+- [ ] `api sync --dry-run` menampilkan dampak per pemakai sebelum menyalin
+- [ ] Versi spec (`info.version`) dicatat di salinan; tampil di panel pemakai
+
+#### Nanti / belum diputuskan
+
+- Validasi request/response mock terhadap schema (bukan hanya cocok path).
+- Data mock yang berubah (state sederhana dalam memori untuk POST/PUT/DELETE) agar alur CRUD bisa dicoba.
+- Impor spec dari URL atau Postman collection.
+- Tool MCP untuk spec (`list_operations`, `propose_api_change`) setelah MCP server ada.
+- Sengaja **tidak**: menghasilkan kode backend sungguhan; Prototyper tetap alat prototyping.
+
+Catatan keamanan: mock berjalan di port prototype, bukan di daemon, jadi `src/server/access.ts` dan `DEVICE_WRITES` tidak berubah. Route baru `api-spec` di daemon mengikuti aturan yang sama dengan route `design-system` (perubahan hanya dari loopback). Pengecualian yang perlu didiskusikan: **Ajukan ke spec** dari HP butuh `POST …/api-spec/propose` di `DEVICE_WRITES` (setara membuat komentar).
 
 ### Nanti
 

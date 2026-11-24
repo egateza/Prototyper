@@ -27,6 +27,7 @@ import { DaemonClient } from './client.js';
 import { isExplorerLaunch, runLauncher, windowsParentImage } from './launcher.js';
 import { registerCommentCommands } from './comments.js';
 import { describeLink, registerDesignSystemCommands } from './designsystem.js';
+import { registerApiSpecCommands } from './apispec.js';
 import { registerUpdateCommand } from './update.js';
 import { launchTray, quitDeps, quitPrototyper, runTray } from '../tray/index.js';
 import { formatLogLine, printInfo, printJson, printTable, reportError } from './output.js';
@@ -375,6 +376,7 @@ program
   .option('--description <text>', t('optDescription'))
   .option('--from <file.html>', t('optFrom'))
   .option('--design-system <id>', t('optDesignSystem'))
+  .option('--api-spec <id>', t('optApiSpec'))
   .option('--no-install', t('optNoInstall'))
   .option('--start', t('optStartAfterNew'))
   .addHelpText(
@@ -389,13 +391,15 @@ program
       '  prototyper new laporan-stok --from Downloads\\artifact.html',
       '  prototyper new brand-ds -t design-system',
       '  prototyper new laporan-stok --design-system brand-ds',
+      '  prototyper new kasir-api -t api-spec',
+      '  prototyper new kasir --api-spec kasir-api --design-system brand-ds',
     ].join('\n'),
   )
   .action(
     act(async (ctx, [id], cmd) => {
       const o = cmd.opts<{
         template: string; dir?: string; name?: string; description?: string; from?: string; install: boolean; start?: boolean;
-        designSystem?: string;
+        designSystem?: string; apiSpec?: string;
       }>();
       if (!isTemplate(o.template)) throw new AppError('BAD_REQUEST', t('templateMustBe', { choices: TEMPLATES.join(', ') }));
       let html: string | undefined;
@@ -410,11 +414,13 @@ program
         template: o.template,
         workspace: ctx.config.workspace,
         dsWorkspace: ctx.config.dsWorkspace,
+        apiWorkspace: ctx.config.apiWorkspace,
         ...(o.dir ? { dir: o.dir } : {}),
         ...(o.name ? { name: o.name } : {}),
         ...(o.description ? { description: o.description } : {}),
         ...(html !== undefined ? { html: html.replace(/^﻿/, '') } : {}),
         ...(o.designSystem ? { designSystem: o.designSystem } : {}),
+        ...(o.apiSpec ? { apiSpec: o.apiSpec } : {}),
       });
       const p = r.prototype;
       if (!ctx.json) {
@@ -422,6 +428,8 @@ program
         for (const f of r.files) console.log(`  + ${f}`);
         if (r.designSystem) console.log(t('designSystemUsed', { ds: r.designSystem.designSystem, link: describeLink(r.designSystem.link) }));
         if (r.template === 'design-system') console.log(t('useDesignSystemHint', { id: p.id }));
+        if (r.apiSpec) console.log(t('apiSpecUsed', { spec: r.apiSpec.apiSpec, file: r.apiSpec.file }));
+        if (r.template === 'api-spec') console.log(t('useApiSpecHint', { id: p.id }));
       }
 
       let install: { exitCode: number | null; ok: boolean } | null = null;
@@ -436,7 +444,7 @@ program
         await ctx.client.ensure();
         v = await ctx.client.request<PrototypeView>('POST', `/api/prototypes/${enc(p.id)}/start`);
       }
-      if (ctx.json) return printJson({ ...v, template: r.template, files: r.files, install, agentFiles: r.agentFiles, designSystem: r.designSystem });
+      if (ctx.json) return printJson({ ...v, template: r.template, files: r.files, install, agentFiles: r.agentFiles, designSystem: r.designSystem, apiSpec: r.apiSpec });
       if (install && !install.ok) {
         process.exitCode = 1;
         console.log(t('fixAndRetryInstall', { id: p.id }));
@@ -712,6 +720,7 @@ program
 
 registerCommentCommands(program, act);
 registerDesignSystemCommands(program, act);
+registerApiSpecCommands(program, act);
 registerUpdateCommand(program, act);
 
 const userArgs = process.argv.slice(2);

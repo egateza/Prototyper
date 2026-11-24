@@ -14,6 +14,19 @@ import {
   useDesignSystem,
   type UseResult,
 } from '../../core/designsystem.js';
+import {
+  apiSpecDir,
+  detachApiSpec,
+  detectSpecCandidates,
+  listApiSpecs,
+  listLocalApiSpecs,
+  prototypeSpec,
+  setLocalApiSpec,
+  syncApiSpec,
+  updateSpecDocs,
+  useApiSpec,
+  type SpecUseResult,
+} from '../../core/apispec.js';
 import { AppError, errorMessage } from '../../core/errors.js';
 import { fileExists, isDirectory } from '../../core/fsutil.js';
 import { loadManifest, MANIFEST_FILE, parseManifest, writeManifest } from '../../core/manifest.js';
@@ -39,6 +52,8 @@ const t = defineMessages({
     manifestInvalidSync: 'Manifest "{id}" tidak valid; perbaiki dulu sebelum sinkron',
     localList: '"local" harus berupa daftar path, mis. ["src/styles/tokens.css"]',
     dsBody: 'Body harus berisi { "id": "<id-desain-sistem>" } atau { "local": ["<path>"] }',
+    specBody: 'Body harus berisi { "id": "<id-api-spec>" } atau { "local": "<file spec>" }',
+    specLocal: '"local" harus berupa path file spec, mis. "docs/openapi.yaml"',
     exposedBody: 'Body harus berisi { "exposed": true | false }',
     notRunning: 'Prototype "{id}" belum berjalan. Jalankan dulu (Start / prototyper start {id}).',
     notDetected: 'Jenis prototype tidak terdeteksi otomatis (tidak ada index.html atau package.json dengan script dev/start).',
@@ -56,6 +71,8 @@ const t = defineMessages({
     manifestInvalidSync: 'Manifest "{id}" is invalid; fix it before syncing',
     localList: '"local" must be a list of paths, e.g. ["src/styles/tokens.css"]',
     dsBody: 'Body must contain { "id": "<design-system-id>" } or { "local": ["<path>"] }',
+    specBody: 'Body must contain { "id": "<api-spec-id>" } or { "local": "<spec file>" }',
+    specLocal: '"local" must be a spec file path, e.g. "docs/openapi.yaml"',
     exposedBody: 'Body must contain { "exposed": true | false }',
     notRunning: 'Prototype "{id}" is not running. Start it first (Start / prototyper start {id}).',
     notDetected: 'The prototype type was not detected automatically (no index.html or package.json with a dev/start script).',
@@ -94,6 +111,7 @@ export type NewPrototypeResponse = PrototypeView & {
   install: InstallResult | null;
   agentFiles: AgentFileResult[];
   designSystem: UseResult | null;
+  apiSpec: SpecUseResult | null;
 };
 
 /** Respons pendaftaran: view + hasil pemasangan petunjuk agent. */
@@ -166,7 +184,7 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
   app.post<{
     Body: {
       id?: unknown; name?: unknown; description?: unknown; template?: unknown;
-      dir?: unknown; html?: unknown; install?: unknown; designSystem?: unknown;
+      dir?: unknown; html?: unknown; install?: unknown; designSystem?: unknown; apiSpec?: unknown;
     } | null;
   }>('/prototypes/new', { bodyLimit: NEW_BODY_LIMIT }, async (req, reply): Promise<NewPrototypeResponse> => {
     const b = req.body ?? {};
@@ -180,16 +198,19 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
     const description = str(b.description);
     const dir = str(b.dir);
     const designSystem = str(b.designSystem);
+    const apiSpec = str(b.apiSpec);
     const r = await createPrototype(registry, {
       id,
       workspace: config.workspace,
       dsWorkspace: config.dsWorkspace,
+      apiWorkspace: config.apiWorkspace,
       ...(isTemplate(b.template) ? { template: b.template } : {}),
       ...(name ? { name } : {}),
       ...(description ? { description } : {}),
       ...(dir ? { dir } : {}),
       ...(typeof b.html === 'string' ? { html: b.html } : {}),
       ...(designSystem ? { designSystem } : {}),
+      ...(apiSpec ? { apiSpec } : {}),
     });
     let install: InstallResult | null = null;
     const m = r.prototype.manifest;
@@ -198,7 +219,7 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
       install = { exitCode, ok: exitCode === 0 };
     }
     reply.code(201);
-    return { ...view(r.prototype), template: r.template, files: r.files, install, agentFiles: r.agentFiles, designSystem: r.designSystem };
+    return { ...view(r.prototype), template: r.template, files: r.files, install, agentFiles: r.agentFiles, designSystem: r.designSystem, apiSpec: r.apiSpec };
   });
 
   // Periksa folder: kembalikan manifest yang ada, atau hasil deteksi untuk diedit sebelum disimpan.
@@ -339,6 +360,49 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
 
   // Salin ulang: id pemakai = prototype itu; id desain sistem = semua pemakainya.
   app.post<IdParams>('/prototypes/:id/design-system/sync', async (req) => ({ results: await syncDesignSystem(registry, req.params.id) }));
+
+  // ---------- API Spec (lihat src/core/apispec.ts) ----------
+  app.get('/api-specs', async () => ({
+    apiSpecs: await listApiSpecs(registry),
+    locals: await listLocalApiSpecs(registry),
+  }));
+
+  // Spec yang berlaku untuk prototype ini (miliknya, salinannya, atau spec sendiri) + daftar operasi.
+  app.get<IdParams>('/prototypes/:id/api-spec', async (req) => prototypeSpec(registry, req.params.id));
+
+  // Pasang API Spec: { "id": "<api-spec>", "dir"?: "api" }, atau catat spec sendiri: { "local": "docs/openapi.yaml" }.
+  app.put<IdParams & { Body: { id?: unknown; dir?: unknown; local?: unknown } | null }>('/prototypes/:id/api-spec', async (req) => {
+    const b = req.body ?? {};
+    if (b.local !== undefined) {
+      if (typeof b.local !== 'string') throw new AppError('BAD_REQUEST', t('specLocal'));
+      const r = await setLocalApiSpec(registry, req.params.id, b.local, { home: config.home });
+      return { ...r, prototype: view(await registry.require(r.id)) };
+    }
+    const specId = str(b.id);
+    if (!specId) throw new AppError('BAD_REQUEST', t('specBody'));
+    const dir = str(b.dir);
+    const r = await useApiSpec(registry, req.params.id, specId, { home: config.home, ...(dir ? { dir } : {}) });
+    return { ...r, prototype: view(await registry.require(r.id)) };
+  });
+
+  app.delete<IdParams>('/prototypes/:id/api-spec', async (req) => {
+    const r = await detachApiSpec(registry, req.params.id, { home: config.home });
+    return { ...r, prototype: view(await registry.require(r.id)) };
+  });
+
+  // Tebakan file spec OpenAPI di folder prototype (folder salinan dilewati).
+  app.get<IdParams>('/prototypes/:id/api-spec/candidates', async (req) => {
+    const p = await registry.require(req.params.id);
+    const skip = p.manifest?.apiSpec?.use ? [apiSpecDir(p.manifest)] : [];
+    return { id: p.id, candidates: await detectSpecCandidates(p.path, { skip }) };
+  });
+
+  // Salin ulang: id pemakai = prototype itu; id API Spec = semua pemakainya.
+  app.post<IdParams>('/prototypes/:id/api-spec/sync', async (req) => ({ results: await syncApiSpec(registry, req.params.id) }));
+
+  // Perbarui halaman docs API Spec (docs.js, docs.css) ke template versi ini: { "create"?: true }.
+  app.post<IdParams & { Body: { create?: unknown } | null }>('/prototypes/:id/api-spec/docs', async (req) =>
+    updateSpecDocs(registry, req.params.id, { create: req.body?.create === true }));
 
   app.post<IdParams>('/prototypes/:id/reload',async (req) => view(await registry.require(req.params.id)));
 

@@ -1,0 +1,201 @@
+openapi: 3.1.0
+info:
+  title: "Sembako API"
+  version: 0.1.0
+  description: |
+    Kontrak API untuk prototype. Ubah file ini; halaman dokumentasi diperbarui otomatis.
+    Contoh data (example/examples) dipakai prototype pemakai sebagai data tampilan.
+servers:
+  - url: https://api.contoh.local/v1
+tags:
+  - name: Produk
+    description: Katalog barang yang dijual
+  - name: Transaksi
+    description: Penjualan di kasir
+paths:
+  /produk:
+    get:
+      operationId: daftarProduk
+      summary: Daftar produk
+      tags: [Produk]
+      parameters:
+        - name: q
+          in: query
+          description: Cari berdasarkan nama
+          schema: { type: string }
+        - name: kategori
+          in: query
+          schema: { $ref: '#/components/schemas/Kategori' }
+      responses:
+        '200':
+          description: Daftar produk
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Produk' }
+              example:
+                - { id: p-001, nama: Beras Premium 5 kg, kategori: beras, harga: 78000, stok: 24, satuan: karung }
+                - { id: p-002, nama: Minyak Goreng 2 L, kategori: minyak, harga: 36500, stok: 3, satuan: botol }
+                - { id: p-003, nama: Gula Pasir 1 kg, kategori: gula, harga: 17500, stok: 0, satuan: bungkus }
+    post:
+      operationId: tambahProduk
+      summary: Tambah produk
+      tags: [Produk]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProdukBaru' }
+            example: { nama: Telur Ayam 1 kg, kategori: telur, harga: 29000, stok: 40, satuan: kg }
+      responses:
+        '201':
+          description: Produk dibuat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Produk' }
+              example: { id: p-004, nama: Telur Ayam 1 kg, kategori: telur, harga: 29000, stok: 40, satuan: kg }
+        '422':
+          $ref: '#/components/responses/TidakValid'
+  /produk/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: detailProduk
+      summary: Detail produk
+      tags: [Produk]
+      responses:
+        '200':
+          description: Produk
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Produk' }
+              example: { id: p-001, nama: Beras Premium 5 kg, kategori: beras, harga: 78000, stok: 24, satuan: karung }
+        '404':
+          $ref: '#/components/responses/TidakDitemukan'
+  /transaksi:
+    get:
+      operationId: daftarTransaksi
+      summary: Riwayat transaksi
+      tags: [Transaksi]
+      parameters:
+        - name: tanggal
+          in: query
+          description: Tanggal transaksi (YYYY-MM-DD)
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Daftar transaksi
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Transaksi' }
+              example:
+                - id: t-1001
+                  waktu: '2026-11-24T09:15:00+07:00'
+                  item:
+                    - { produkId: p-001, nama: Beras Premium 5 kg, jumlah: 1, harga: 78000 }
+                    - { produkId: p-003, nama: Gula Pasir 1 kg, jumlah: 2, harga: 17500 }
+                  total: 113000
+                  metodeBayar: tunai
+    post:
+      operationId: buatTransaksi
+      summary: Catat transaksi
+      tags: [Transaksi]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item, metodeBayar]
+              properties:
+                item:
+                  type: array
+                  items:
+                    type: object
+                    required: [produkId, jumlah]
+                    properties:
+                      produkId: { type: string }
+                      jumlah: { type: integer, minimum: 1 }
+                metodeBayar: { $ref: '#/components/schemas/MetodeBayar' }
+            example:
+              item: [{ produkId: p-002, jumlah: 1 }]
+              metodeBayar: qris
+      responses:
+        '201':
+          description: Transaksi tercatat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaksi' }
+              example:
+                id: t-1002
+                waktu: '2026-11-24T10:02:00+07:00'
+                item: [{ produkId: p-002, nama: Minyak Goreng 2 L, jumlah: 1, harga: 36500 }]
+                total: 36500
+                metodeBayar: qris
+        '422':
+          $ref: '#/components/responses/TidakValid'
+components:
+  schemas:
+    Kategori:
+      type: string
+      enum: [beras, minyak, gula, telur, lainnya]
+    MetodeBayar:
+      type: string
+      enum: [tunai, qris, transfer]
+    ProdukBaru:
+      type: object
+      required: [nama, kategori, harga, satuan]
+      properties:
+        nama: { type: string, description: Nama yang tampil di kasir }
+        kategori: { $ref: '#/components/schemas/Kategori' }
+        harga: { type: integer, description: Harga jual dalam rupiah }
+        stok: { type: integer, minimum: 0, default: 0 }
+        satuan: { type: string, examples: [kg, botol, karung] }
+    Produk:
+      allOf:
+        - type: object
+          required: [id]
+          properties:
+            id: { type: string }
+        - $ref: '#/components/schemas/ProdukBaru'
+    Transaksi:
+      type: object
+      required: [id, waktu, item, total, metodeBayar]
+      properties:
+        id: { type: string }
+        waktu: { type: string, format: date-time }
+        item:
+          type: array
+          items:
+            type: object
+            properties:
+              produkId: { type: string }
+              nama: { type: string }
+              jumlah: { type: integer }
+              harga: { type: integer }
+        total: { type: integer, description: Total dalam rupiah }
+        metodeBayar: { $ref: '#/components/schemas/MetodeBayar' }
+    Error:
+      type: object
+      required: [pesan]
+      properties:
+        pesan: { type: string }
+  responses:
+    TidakDitemukan:
+      description: Data tidak ditemukan
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { pesan: Produk tidak ditemukan }
+    TidakValid:
+      description: Isi permintaan tidak valid
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { pesan: harga wajib diisi }

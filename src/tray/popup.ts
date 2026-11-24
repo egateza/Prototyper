@@ -67,9 +67,11 @@ export const LIST_PAGE = 5;
 /** Tinggi satu baris prototype (nama + label jenis/status). */
 export const ROW_H = 38;
 
-/** Label jenis di bawah nama: desain sistem (dibuat dengan template design-system) atau prototype biasa. */
+/** Label jenis di bawah nama: desain sistem, API Spec (dibuat dengan template-nya), atau prototype biasa. */
 export function kindLabel(p: PrototypeView): { text: string; color: string } {
-  return p.manifest?.designSystem?.source ? { text: t('kindDesignSystem'), color: '#c4b5fd' } : { text: t('kindPrototype'), color: '#7dd3fc' };
+  if (p.manifest?.designSystem?.source) return { text: t('kindDesignSystem'), color: '#c4b5fd' };
+  if (p.manifest?.apiSpec?.source) return { text: t('kindApiSpec'), color: '#86efac' };
+  return { text: t('kindPrototype'), color: '#7dd3fc' };
 }
 
 const STATUS_DOT: Record<RunStatus, string> = {

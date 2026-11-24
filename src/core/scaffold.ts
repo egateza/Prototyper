@@ -3,6 +3,8 @@ import path from 'node:path';
 import { devRunFor } from './detect.js';
 import { useDesignSystem, type UseResult } from './designsystem.js';
 import { designSystemTemplateFiles, DS_TEMPLATE_NOTES } from './dstemplate.js';
+import { useApiSpec, type SpecUseResult } from './apispec.js';
+import { apiSpecTemplateFiles, SPEC_TEMPLATE_NOTES } from './apispectemplate.js';
 import { syncAgentFiles, type AgentFileResult } from './agentfiles.js';
 import { AppError } from './errors.js';
 import { isDirectory } from './fsutil.js';
@@ -22,6 +24,10 @@ const t = defineMessages({
     dsCannotUseDs: 'Desain sistem tidak memakai desain sistem lain',
     dsNotRegistered: 'Desain sistem "{id}" tidak terdaftar. Lihat daftar: prototyper ds list',
     notDs: '"{id}" bukan desain sistem',
+    tplApiSpec: 'API Spec: kontrak API (OpenAPI) + halaman dokumentasi, untuk dipakai prototype lain',
+    specCannotUseSpec: 'API Spec tidak memakai API Spec lain',
+    specNotRegistered: 'API Spec "{id}" tidak terdaftar. Lihat daftar: prototyper api list',
+    notSpec: '"{id}" bukan API Spec',
     folderNotEmpty: 'Folder {dir} sudah ada dan tidak kosong. Pilih folder lain atau daftarkan dengan: prototyper add "{dir}"',
   },
   en: {
@@ -35,11 +41,15 @@ const t = defineMessages({
     dsCannotUseDs: 'Design systems do not use other design systems',
     dsNotRegistered: 'Design system "{id}" is not registered. See the list: prototyper ds list',
     notDs: '"{id}" is not a design system',
+    tplApiSpec: 'API Spec: API contract (OpenAPI) + documentation page, for use by other prototypes',
+    specCannotUseSpec: 'API Specs do not use other API Specs',
+    specNotRegistered: 'API Spec "{id}" is not registered. See the list: prototyper api list',
+    notSpec: '"{id}" is not an API Spec',
     folderNotEmpty: 'Folder {dir} already exists and is not empty. Choose another folder or register it with: prototyper add "{dir}"',
   },
 });
 
-export const TEMPLATES = ['static', 'vite-vanilla', 'vite-react', 'design-system'] as const;
+export const TEMPLATES = ['static', 'vite-vanilla', 'vite-react', 'design-system', 'api-spec'] as const;
 export type TemplateName = (typeof TEMPLATES)[number];
 
 /** Deskripsi template (dalam bahasa aktif saat dibaca). */
@@ -55,6 +65,9 @@ export const TEMPLATE_INFO: Readonly<Record<TemplateName, string>> = {
   },
   get 'design-system'() {
     return t('tplDesignSystem');
+  },
+  get 'api-spec'() {
+    return t('tplApiSpec');
   },
 };
 
@@ -73,10 +86,14 @@ export interface NewPrototypeOptions {
   workspace: string;
   /** Folder induk desain sistem bila `dir` tidak diisi; tanpa ini dipakai `workspace`. */
   dsWorkspace?: string;
+  /** Folder induk API Spec bila `dir` tidak diisi; tanpa ini dipakai `workspace`. */
+  apiWorkspace?: string;
   /** Isi HTML (mis. artifact Claude) untuk dijadikan index.html. Hanya template static. */
   html?: string;
   /** Id desain sistem yang langsung dipasang (lihat designsystem.ts). Bukan untuk template design-system. */
   designSystem?: string;
+  /** Id API Spec yang langsung dipasang (lihat apispec.ts). Bukan untuk template api-spec. */
+  apiSpec?: string;
 }
 
 export interface NewPrototypeResult {
@@ -88,6 +105,8 @@ export interface NewPrototypeResult {
   agentFiles: AgentFileResult[];
   /** Hasil pemasangan desain sistem, bila diminta. */
   designSystem: UseResult | null;
+  /** Hasil pemasangan API Spec, bila diminta. */
+  apiSpec: SpecUseResult | null;
 }
 
 type Files = Record<string, string>;
@@ -105,6 +124,8 @@ function agentsMd(name: string, template: TemplateName, imported: boolean): stri
   const notes =
     template === 'design-system'
       ? DS_TEMPLATE_NOTES
+      : template === 'api-spec'
+      ? SPEC_TEMPLATE_NOTES
       : template === 'static'
       ? imported
         ? ['- `index.html` diimpor dari HTML yang sudah ada (mis. artifact Claude). Boleh dipecah ke file CSS/JS terpisah.']
@@ -120,6 +141,8 @@ function agentsMd(name: string, template: TemplateName, imported: boolean): stri
     '',
     template === 'design-system'
       ? '_(tuliskan produk/brand yang dilayani desain sistem ini dan prinsip visualnya)_'
+      : template === 'api-spec'
+      ? '_(tuliskan layanan/backend yang dijelaskan spec ini dan prototype yang memakainya)_'
       : '_(tuliskan apa yang ingin divalidasi dengan prototype ini)_',
     '',
     `## Catatan template (${template})`,
@@ -291,6 +314,12 @@ export function renderTemplate(
       files: { ...designSystemTemplateFiles(name), 'AGENTS.md': agentsMd(name, template, false) },
     };
   }
+  if (template === 'api-spec') {
+    return {
+      manifest: { ...head, type: 'static', static: { root: '.', index: 'index.html' }, apiSpec: { source: true } },
+      files: { ...apiSpecTemplateFiles(name), 'AGENTS.md': agentsMd(name, template, false) },
+    };
+  }
   if (template === 'static') {
     const files = html !== undefined ? { 'index.html': html } : staticFiles(name, designSystem);
     return {
@@ -327,6 +356,14 @@ export async function createPrototype(registry: Registry, opts: NewPrototypeOpti
     if (ds.manifest?.designSystem?.source !== true) throw new AppError('BAD_REQUEST', t('notDs', { id: dsId }));
   }
 
+  const specId = opts.apiSpec?.trim() || undefined;
+  if (specId && template === 'api-spec') throw new AppError('BAD_REQUEST', t('specCannotUseSpec'));
+  if (specId) {
+    const s = await registry.get(specId);
+    if (!s) throw new AppError('NOT_FOUND', t('specNotRegistered', { id: specId }));
+    if (s.manifest?.apiSpec?.source !== true) throw new AppError('BAD_REQUEST', t('notSpec', { id: specId }));
+  }
+
   const id = (opts.id ?? '').trim();
   const name = opts.name?.trim() || id;
   const { manifest, files } = renderTemplate(template, {
@@ -338,7 +375,10 @@ export async function createPrototype(registry: Registry, opts: NewPrototypeOpti
   });
   parseManifest(manifest); // validasi id/nama sebelum menyentuh disk
 
-  const parent = template === 'design-system' ? (opts.dsWorkspace ?? opts.workspace) : opts.workspace;
+  const parent =
+    template === 'design-system' ? (opts.dsWorkspace ?? opts.workspace)
+    : template === 'api-spec' ? (opts.apiWorkspace ?? opts.workspace)
+    : opts.workspace;
   const dir = path.resolve(opts.dir?.trim() ? opts.dir.trim() : path.join(parent, id));
   await registry.assertCanAdd(dir, id);
 
@@ -371,11 +411,18 @@ export async function createPrototype(registry: Registry, opts: NewPrototypeOpti
     } else {
       agentFiles = prototype.manifest ? await syncAgentFiles(dir, prototype.manifest, { home: registry.home }) : [];
     }
+    let apiSpec: SpecUseResult | null = null;
+    if (specId) {
+      apiSpec = await useApiSpec(registry, prototype.id, specId, { home: registry.home });
+      prototype = await registry.require(prototype.id);
+      agentFiles = apiSpec.agentFiles;
+    }
     const extra = [
       ...agentFiles.filter((f) => f.action === 'created' && !(f.file in files)).map((f) => f.file),
       ...(designSystem?.files.filter((f) => f.action === 'created').map((f) => f.file) ?? []),
+      ...(apiSpec?.action === 'created' ? [apiSpec.file] : []),
     ];
-    return { prototype, template, files: ['prototyper.json', ...Object.keys(files), ...extra].sort(), agentFiles, designSystem };
+    return { prototype, template, files: [...new Set(['prototyper.json', ...Object.keys(files), ...extra])].sort(), agentFiles, designSystem, apiSpec };
   } catch (err) {
     if (created) await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     if (registered) await registry.remove(id).catch(() => undefined);

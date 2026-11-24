@@ -125,6 +125,11 @@ Diletakkan di root folder prototype. Ini *sumber kebenaran* untuk info prototype
 | `designSystem.use` | tidak | pemakai: id desain sistem yang dipakai (§10h) |
 | `designSystem.dir` | tidak | pemakai: folder salinan, relatif ke folder prototype; default `design-system` |
 | `designSystem.local` | tidak | desain sistem sendiri: file/folder token & komponen milik prototype ini, mis. `["src/styles/tokens.css"]` (§10h). `source`, `use`, dan `local` saling eksklusif |
+| `apiSpec.source` | tidak | `true` = prototype ini adalah API Spec (§10i) |
+| `apiSpec.file` | tidak | API Spec: file OpenAPI (`.yaml`/`.yml`/`.json`) yang disalin ke pemakai, relatif ke foldernya; default `openapi.yaml` |
+| `apiSpec.use` | tidak | pemakai: id API Spec yang dipakai (§10i) |
+| `apiSpec.dir` | tidak | pemakai: folder salinan, relatif ke folder prototype; default `api` |
+| `apiSpec.local` | tidak | spec sendiri: file OpenAPI milik prototype ini, mis. `"docs/openapi.yaml"` (§10i). `source`, `use`, dan `local` saling eksklusif |
 | `tags` | tidak | |
 
 Field tak dikenal ditolak (`strict`). Validasi memakai **zod**; JSON Schema (`schemas/prototyper.schema.json`) digenerate dari zod (`npm run schema`, ada tes yang mengecek sinkron) agar editor dan agent bisa memvalidasi tanpa menjalankan Prototyper.
@@ -141,6 +146,7 @@ Field tak dikenal ditolak (`strict`). Validasi memakai **zod**; JSON Schema (`sc
 | `PROTOTYPER_LAN` | `--lan` / `--lan-prototypes` | — | `1` = mode LAN semua, `prototypes` = prototype saja (§11) |
 | `PROTOTYPER_WORKSPACE` | | `<HOME>/prototypes` | folder induk prototype baru (`new`) |
 | `PROTOTYPER_DS_WORKSPACE` | | `<HOME>/design-systems` | folder induk desain sistem baru (`new -t design-system`), terpisah dari prototype |
+| `PROTOTYPER_API_WORKSPACE` | | `<HOME>/api-specs` | folder induk API Spec baru (`new -t api-spec`) |
 | `PROTOTYPER_AGENT_DEFAULT` | | `claude` | agent default untuk run dari Web UI |
 | `PROTOTYPER_AGENT_TIMEOUT_MIN` | | `20` | batas waktu satu run agent |
 | `PROTOTYPER_AGENT_CHECKPOINT` | | `1` | `0` = jangan buat checkpoint sebelum/sesudah run agent |
@@ -220,6 +226,13 @@ Base: `http://127.0.0.1:4000/api`. Semua respons JSON (kecuali SSE). Semua reque
 | GET | `/prototypes/:id/design-system/candidates` | tebakan lokasi desain sistem sendiri di folder prototype `{ id, candidates }` |
 | DELETE | `/prototypes/:id/design-system` | lepas desain sistem / lokasi sendiri (tidak ada file yang dihapus) |
 | POST | `/prototypes/:id/design-system/sync` | salin ulang; id pemakai = prototype itu, id desain sistem = semua pemakainya → `{ results }` |
+| GET | `/api-specs` | `{ apiSpecs: [{ id, name, path, file, exists, error, title, version, operations, consumers: [{ id, use, dir, file, found, state, outdated }] }], locals: [{ id, name, file, exists, error, operations }] }` (§10i) |
+| GET | `/prototypes/:id/api-spec` | spec yang berlaku untuk prototype `{ id, role: source\|use\|local, apiSpec, file, exists, error, spec: { openapi, title, version, operations: [{ method, path, operationId, summary, tags, deprecated }], schemas } }` |
+| PUT | `/prototypes/:id/api-spec` | pasang API Spec `{ "id", "dir?" }`, atau catat spec sendiri `{ "local": "<file>" }` → hasil + `prototype` (view) |
+| GET | `/prototypes/:id/api-spec/candidates` | tebakan file OpenAPI di folder prototype `{ id, candidates }` |
+| DELETE | `/prototypes/:id/api-spec` | lepas API Spec / spec sendiri (tidak ada file yang dihapus) |
+| POST | `/prototypes/:id/api-spec/docs` | perbarui halaman docs API Spec (`docs.js`, `docs.css`) ke template versi ini `{ "create?": true }` → `{ id, files: [{ file, action }] }` |
+| POST | `/prototypes/:id/api-spec/sync` | salin ulang; id pemakai = prototype itu, id API Spec = semua pemakainya → `{ results }` |
 | GET | `/prototypes/:id/logs?tail=200` | log terakhir |
 | GET | `/prototypes/:id/logs/stream?tail=100` | SSE log realtime |
 | POST | `/pick` | buka dialog pilih file/folder bawaan OS di komputer ini `{ "kind": "folder"\|"file", "title?", "initial?", "multiple?" }` → `{ paths, cancelled }` (§10a) |
@@ -297,6 +310,14 @@ prototyper ds sync [id]                      # id pemakai | id desain sistem (se
 prototyper ds local <id> [path…]             # catat desain sistem milik prototype sendiri; tanpa path = tebakan lokasi
 prototyper ds status <id>
 prototyper ds detach <id>
+prototyper api list                          # API Spec + pemakai + status salinan (§10i)
+prototyper api show <id>                     # endpoint dari spec yang berlaku untuk prototype
+prototyper api use <id> <api-spec> [--dir <folder>]
+prototyper api sync [id]                     # id pemakai | id API Spec (semua pemakai) | kosong = semua
+prototyper api local <id> [file]             # catat spec OpenAPI milik prototype sendiri; tanpa file = tebakan lokasi
+prototyper api status <id>
+prototyper api detach <id>
+prototyper api docs <id> [--create]          # perbarui docs.js/docs.css API Spec ke template versi ini
 prototyper comments <id> [-a|--resolved] [--page /x] [-w agent|user]
 prototyper comments add <id> "<teks>" [--page /x] [--selector <css> [--quote <teks>]] [--author] [--role]
 prototyper comments reply <id> <commentId> "<teks>" [--author] [--role user]
@@ -445,6 +466,21 @@ Agar beberapa prototype konsisten (warna, tipografi, jarak, komponen) dan agent 
   - Agent di desain sistem: bar agent menampilkan "◇ dipakai N prototype"; sebelum run pertama per sesi browser muncul konfirmasi berisi daftar pemakai; setelah run yang mengubah file, status pemakai dimuat ulang dan bila ada yang tertinggal muncul toast + tombol **Sebarkan ke N** di bar agent (alur: agent mengubah → tinjau katalog → sebarkan).
   - Detail: baris **Desain sistem** (Atur…/Ubah…: dialog dengan mode **Bersama** atau **Milik sendiri** + kandidat lokasi; Sinkronkan/Sebarkan; Lepas). Template **desain sistem** dan pilihan **Desain sistem** di dialog Baru; palet perintah "Buat desain sistem baru".
   - CLI: `prototyper list` mengurutkan desain sistem di atas dan menambah kolom `DS` (`desain sistem`, `→ <id>`, `sendiri`); `info` menampilkan baris Desain sistem.
+
+## 10i. API Spec (`src/core/apispec.ts`)
+
+Kontrak API (OpenAPI 3.x) yang dipakai bersama beberapa prototype, agar tampilan memakai endpoint, field, dan contoh data yang sama, dan agent tidak mengarang bentuk data. Polanya sengaja sama dengan desain sistem (§10h). Rencana lanjutan (mock server, celah prototype → spec, diff ke pemakai) ada di ROADMAP #6.
+
+- **API Spec = prototype biasa** (mode static) dengan `apiSpec.source: true`, dibuat dari template `api-spec` (`src/core/apispectemplate.ts`): `openapi.yaml` (OpenAPI 3.1, contoh toko sembako dengan `example` di setiap respons) dan halaman dokumentasi `index.html` + `docs.css`/`docs.js`. Folder default `PROTOTYPER_API_WORKSPACE`.
+- **Spec sebagai JSON di server static**: prototype static yang punya spec (`source` atau `local`) melayani `GET /__prototyper/api-spec.json` (`SPEC_JSON_PATH`): file dibaca ulang tiap request, YAML diparse di server (paket `yaml`), divalidasi strukturnya (`openapi` 3.x, `info.title`, `paths` objek) → 200 dokumen JSON, 422 `INVALID_SPEC`, atau 404. Halaman dokumentasi merender dari situ (tanpa CDN atau parser YAML di browser), dan live-reload memuat ulang halaman saat `openapi.yaml` berubah. Endpoint ini juga dasar mock server nanti. Server yang sama menyajikan `/__prototyper/markdown.js` (renderer Markdown Web UI) agar `description` di spec (CommonMark) ikut dirender.
+- **Halaman docs bergaya Swagger**: endpoint dikelompokkan per tag sebagai baris terlipat (`<details id="op-<operationId>">`: method, path, summary), detail dibuka di tempat; kotak cari (path/summary/operationId/tag), Buka/Tutup semua, deskripsi API panjang dilipat, skema terlipat di bagian bawah. Endpoint yang dibuka menjadi hash `#op-…` (tautan langsung; bukan `#/…`, jadi bagi komentar tetap halaman `/`). Semua detail tetap ada di DOM agar selector komentar menemukan elemennya; `embed.js` membuka `<details>` pembungkus saat komentar difokuskan. `docs.js`/`docs.css` berasal dari template: API Spec lama ditandai `docsOutdated` (Web UI: tombol **Perbarui docs**; CLI: `api docs <id>`), file yang dihapus dianggap halaman docs sendiri dan dilewati.
+- **Pemakai** (`apiSpec.use`): file spec **disalin** ke `<prototype>/<dir>/<nama file>` (default `api/openapi.yaml`). Salinan YAML diberi baris pembuka `# … jangan diedit di sini`; salinan JSON disalin apa adanya (JSON tidak punya komentar). Hanya satu file: `$ref` ke file lain belum didukung. Satu prototype memakai satu API Spec (bisa sekaligus memakai desain sistem); API Spec tidak memakai API Spec lain.
+- **Sinkron manual** sama dengan desain sistem: `api sync` hanya menulis bila isi berbeda; status per pemakai `ok` / `outdated` / `missing` / `source-missing`.
+- `api detach` hanya menghapus `apiSpec` dari manifest; folder salinan dibiarkan.
+- **Spec sendiri** (`apiSpec.local`): satu file OpenAPI di folder prototype (boleh belum ada). `api local <id>` tanpa file menebak kandidat: file `.yaml/.yml/.json` (sampai 4 tingkat, melewati `node_modules`, folder tersembunyi, build, dan folder salinan) yang berisi kunci `openapi:`/`swagger:` di 4 KB pertamanya.
+- Petunjuk agent (§10e) mendapat bagian "API Spec": di API Spec → setiap operasi punya `operationId`, `summary`, dan contoh respons; struktur di `components.schemas` + `$ref`; jangan mengganti nama/menghapus endpoint/field (pakai `deprecated: true`); periksa dengan `api show`, sebarkan dengan `api sync`. Di pemakai → ikuti endpoint, field, enum, dan contoh data dari salinan; jangan mengarang; jangan edit `<dir>/`; endpoint/field baru ditambahkan di API Spec lalu `api sync`.
+- **Tampilan** (warna hijau, sama dengan label tray): grup **API Spec** di sidebar + filter, penanda ⇄ pada pemakai (oranye = perlu sinkron); Beranda punya bagian **API Spec** (jumlah endpoint, pemakai, **Buka dokumentasi**, **Sebarkan (N)**) dan chip ⇄ pada kartu prototype; detail punya baris **API Spec** (Atur…/Ubah…: dialog **Bersama** atau **Milik sendiri** + kandidat file; Sinkronkan/Sebarkan; Lepas) dan baris **Endpoint** (daftar method + path yang bisa dibuka-tutup). Template **api spec** dan pilihan **API Spec** di dialog Baru; palet perintah "Buat API Spec baru".
+- Perubahan hanya dari loopback (route `api-spec` tidak ada di `DEVICE_WRITES`).
 
 ## 11. Mode LAN
 

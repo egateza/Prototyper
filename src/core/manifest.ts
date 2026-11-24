@@ -14,6 +14,12 @@ const t = defineMessages({
     dsFilesSourceOnly: 'files hanya untuk desain sistem (source: true)',
     dsDirUseOnly: 'dir hanya untuk pemakai (use)',
     dsRequired: 'isi source: true (desain sistem), use: "<id>" (memakai desain sistem), atau local: [...] (desain sistem sendiri)',
+    badSpecId: 'id API Spec tidak valid',
+    specPickOne: 'pilih salah satu: source (API Spec), use (memakai API Spec), atau local (spec sendiri)',
+    specFileSourceOnly: 'file hanya untuk API Spec (source: true)',
+    specDirUseOnly: 'dir hanya untuk pemakai (use)',
+    specRequired: 'isi source: true (API Spec), use: "<id>" (memakai API Spec), atau local: "<file>" (spec sendiri)',
+    specExt: 'file spec harus berekstensi .yaml, .yml, atau .json',
     invalid: '{source} tidak valid: {issues}',
     notFound: '{file} tidak ditemukan di {dir}. Buat dengan: prototyper init "{dir}"',
     notJson: '{file} bukan JSON yang valid: {message}',
@@ -28,6 +34,12 @@ const t = defineMessages({
     dsFilesSourceOnly: 'files is only for design systems (source: true)',
     dsDirUseOnly: 'dir is only for consumers (use)',
     dsRequired: 'set source: true (design system), use: "<id>" (uses a design system), or local: [...] (own design system)',
+    badSpecId: 'invalid API Spec id',
+    specPickOne: 'choose one: source (API Spec), use (uses an API Spec), or local (own spec)',
+    specFileSourceOnly: 'file is only for API Specs (source: true)',
+    specDirUseOnly: 'dir is only for consumers (use)',
+    specRequired: 'set source: true (API Spec), use: "<id>" (uses an API Spec), or local: "<file>" (own spec)',
+    specExt: 'the spec file must have a .yaml, .yml, or .json extension',
     invalid: '{source} is invalid: {issues}',
     notFound: '{file} was not found in {dir}. Create it with: prototyper init "{dir}"',
     notJson: '{file} is not valid JSON: {message}',
@@ -63,6 +75,9 @@ const regexString = z
     },
     { error: () => t('badRegex') },
   );
+
+/** File spec OpenAPI: path relatif berekstensi .yaml/.yml/.json. */
+const specFile = relPath.refine((p) => /\.(ya?ml|json)$/i.test(p), { error: () => t('specExt') });
 
 export const staticConfigSchema = z
   .object({
@@ -169,6 +184,34 @@ const baseShape = {
     })
     .optional()
     .describe('Desain sistem: token & komponen yang dipakai bersama beberapa prototype'),
+  apiSpec: z
+    .object({
+      source: z
+        .boolean()
+        .optional()
+        .describe('true = prototype ini adalah API Spec (OpenAPI 3.x) yang dipakai prototype lain (dibuat dengan template api-spec)'),
+      file: specFile
+        .optional()
+        .describe('API Spec: file OpenAPI yang disalin ke prototype pemakai, relatif ke folder ini (default "openapi.yaml")'),
+      use: z
+        .string()
+        .regex(ID_RE, { error: () => t('badSpecId') })
+        .optional()
+        .describe('Pemakai: id API Spec yang dipakai. Pasang dengan: prototyper api use <id> <api-spec>'),
+      dir: relPath
+        .optional()
+        .describe('Pemakai: folder salinan spec, relatif ke folder prototype (default "api")'),
+      local: specFile
+        .optional()
+        .describe('Spec sendiri: file OpenAPI milik prototype ini (mis. "docs/openapi.yaml"), relatif ke folder prototype'),
+    })
+    .strict()
+    .refine((d) => [d.source, d.use, d.local].filter(Boolean).length <= 1, { error: () => t('specPickOne') })
+    .refine((d) => d.source || d.file === undefined, { error: () => t('specFileSourceOnly') })
+    .refine((d) => d.use || d.dir === undefined, { error: () => t('specDirUseOnly') })
+    .refine((d) => d.source || d.use || d.local, { error: () => t('specRequired') })
+    .optional()
+    .describe('API Spec: kontrak API (OpenAPI) yang dipakai bersama beberapa prototype'),
 };
 
 export const manifestSchema = z.discriminatedUnion('type', [

@@ -245,6 +245,8 @@
   function focus(selector) {
     const el = findEl(selector);
     if (!el) { post('prototyper:focus-missing', { selector }); return; }
+    // Elemen di dalam <details> yang tertutup (mis. endpoint di halaman docs API Spec): buka dulu.
+    for (let d = el.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])')) d.open = true;
     el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     el.classList.add(`${P}flash`);
     setTimeout(() => el.classList.remove(`${P}flash`), 1600);
@@ -329,6 +331,7 @@
   for (const t of ['pointerdown', 'mousedown', 'pointerup', 'dblclick', 'submit', 'auxclick', 'contextmenu']) addEventListener(t, block, true);
   addEventListener('scroll', positionPins, true);
   addEventListener('resize', positionPins);
+  addEventListener('toggle', positionPins, true); // <details> dibuka/ditutup menggeser tata letak
   setInterval(positionPins, 700); // tata letak bisa berubah tanpa event (animasi, data dimuat)
 
   // ---------- Live-reload ----------

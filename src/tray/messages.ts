@@ -16,6 +16,7 @@ export const t = defineMessages({
     statusFailed: 'Gagal',
     invalidManifest: 'manifest tidak valid',
     kindDesignSystem: 'Desain sistem',
+    kindApiSpec: 'API Spec',
     kindPrototype: 'Prototype',
 
     // ringkasan daemon
@@ -166,6 +167,7 @@ export const t = defineMessages({
     statusFailed: 'Failed',
     invalidManifest: 'invalid manifest',
     kindDesignSystem: 'Design system',
+    kindApiSpec: 'API Spec',
     kindPrototype: 'Prototype',
 
     daemonStarting: 'Starting daemon…',

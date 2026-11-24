@@ -27,6 +27,7 @@
         <button type="button" data-f="aktif" data-i18n="filterActive">Aktif</button>
         <button type="button" data-f="masalah" data-i18n="filterProblems">Masalah</button>
         <button type="button" data-f="ds" title="Hanya desain sistem" data-i18n="designSystem" data-i18n-title="filterDsTitle">Desain sistem</button>
+        <button type="button" data-f="spec" title="Hanya API Spec" data-i18n="apiSpec" data-i18n-title="filterSpecTitle">API Spec</button>
       </div>
       <div id="offline" class="callout err offline" hidden data-i18n="offline">Daemon tidak terjangkau. Mencoba lagi…</div>
       <button type="button" id="upd-bar" class="upd-bar" hidden></button>
@@ -155,11 +156,16 @@
           <button type="button" data-val="vite-vanilla" aria-pressed="false"><b>vite-vanilla</b><small>Vite + JavaScript</small></button>
           <button type="button" data-val="vite-react" aria-pressed="false"><b>vite-react</b><small>Vite + React</small></button>
           <button type="button" data-val="design-system" aria-pressed="false"><b data-i18n="dsTag">desain sistem</b><small data-i18n="tplDsSub">token + komponen + katalog</small></button>
+          <button type="button" data-val="api-spec" aria-pressed="false"><b data-i18n="specTag">api spec</b><small data-i18n="tplSpecSub">OpenAPI + dokumentasi</small></button>
         </div>
       </div>
       <label class="field" id="new-ds-row" hidden>
         <span><span data-i18n="designSystem">Desain sistem</span> <small class="muted" data-i18n="newDsOptional">(opsional — token &amp; komponen bersama)</small></span>
         <select id="new-ds"><option value="" data-i18n="noDesignSystem">Tanpa desain sistem</option></select>
+      </label>
+      <label class="field" id="new-spec-row" hidden>
+        <span><span data-i18n="apiSpec">API Spec</span> <small class="muted" data-i18n="newSpecOptional">(opsional — kontrak API bersama)</small></span>
+        <select id="new-spec"><option value="" data-i18n="noApiSpec">Tanpa API Spec</option></select>
       </label>
       <label class="field" id="new-html-row">
         <span><span data-i18n="importHtml">Impor HTML</span> <small class="muted" data-i18n="importHtmlOptional">(opsional — mis. artifact Claude yang diunduh)</small></span>
@@ -232,6 +238,57 @@
       <div class="dlg-foot">
         <button type="button" class="btn ghost" data-close data-i18n="cancel">Batal</button>
         <button type="submit" class="btn primary" id="ds-go" data-i18n="save">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog pakai API Spec -->
+  <dialog id="dlg-spec" class="small">
+    <form method="dialog" id="spec-form">
+      <div class="dlg-head">
+        <div>
+          <h2 data-i18n="apiSpec">API Spec</h2>
+          <p class="muted" id="spec-sub"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close aria-label="Tutup" data-i18n-aria-label="close">✕</button>
+      </div>
+      <div class="field">
+        <span data-i18n="dsSource">Sumber</span>
+        <div class="seg seg-wide" id="spec-mode">
+          <button type="button" data-val="shared"><b data-i18n="dsShared">Bersama</b><small data-i18n="specSharedSub">pakai API Spec terdaftar</small></button>
+          <button type="button" data-val="local"><b data-i18n="dsLocal">Milik sendiri</b><small data-i18n="specLocalSub">file OpenAPI di folder prototype ini</small></button>
+        </div>
+      </div>
+      <div id="spec-shared">
+        <p class="muted" id="spec-none" hidden data-i18n-html="specNone">Belum ada API Spec terdaftar. Buat dulu lewat <b>Baru → api spec</b>, atau pilih <b>Milik sendiri</b>.</p>
+        <label class="field" id="spec-pick-row">
+          <span data-i18n="apiSpec">API Spec</span>
+          <select id="spec-pick"></select>
+        </label>
+        <div class="field" id="spec-dir-row">
+          <label for="spec-dir"><span data-i18n="dsCopyFolder">Folder salinan</span> <small class="muted" data-i18n="dsCopyFolderOptional">(opsional, di dalam folder prototype)</small></label>
+          <div class="path-row">
+            <input id="spec-dir" placeholder="api" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn browse" id="spec-dir-browse" title="Pilih folder di dalam folder prototype" data-i18n-title="dsDirBrowseTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.1l2 2h6.9A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11Z"/></svg><span data-i18n="browse">Pilih…</span></button>
+          </div>
+        </div>
+        <p class="muted hint" data-i18n-html="specSharedHint">File spec (OpenAPI) disalin ke folder ini, dan aturan pemakaiannya ditulis di AGENTS.md agar agent memakai endpoint, field, dan contoh data yang sama.</p>
+      </div>
+      <div id="spec-local" hidden>
+        <div class="field">
+          <label for="spec-file"><span data-i18n="specFileLabel">File spec</span> <small class="muted" data-i18n="specFileSub">(.yaml/.yml/.json, relatif ke folder prototype)</small></label>
+          <div class="path-row">
+            <input id="spec-file" placeholder="docs/openapi.yaml" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn browse" id="spec-file-browse" title="Pilih file dari folder prototype" data-i18n-title="specFileBrowseTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.1l2 2h6.9A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11Z"/></svg><span data-i18n="browse">Pilih…</span></button>
+          </div>
+        </div>
+        <div class="ds-cands" id="spec-cands"></div>
+        <p class="muted hint" data-i18n-html="specLocalHint">Tidak ada file yang disalin atau diubah. Lokasinya dicatat di <code>prototyper.json</code> dan AGENTS.md, agar agent mengikuti spec itu dan menambah endpoint baru di sana.</p>
+      </div>
+      <div id="spec-err" class="callout err" hidden></div>
+      <div class="dlg-foot">
+        <button type="button" class="btn ghost" data-close data-i18n="cancel">Batal</button>
+        <button type="submit" class="btn primary" id="spec-go" data-i18n="save">Simpan</button>
       </div>
     </form>
   </dialog>

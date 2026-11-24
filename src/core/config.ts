@@ -47,6 +47,8 @@ export interface Config {
   workspace: string;
   /** Folder induk default untuk desain sistem baru (`new -t design-system`). */
   dsWorkspace: string;
+  /** Folder induk default untuk API Spec baru (`new -t api-spec`). */
+  apiWorkspace: string;
   /** Perbarui petunjuk agent di semua prototype saat daemon menyala (PROTOTYPER_AUTO_SYNC=0 mematikan). */
   autoSyncAgents: boolean;
   /** Repo GitHub (`pemilik/nama`) sumber pembaruan untuk tray (PROTOTYPER_UPDATE_REPO). */
@@ -64,6 +66,7 @@ export interface ConfigOverrides {
   home?: string;
   workspace?: string;
   dsWorkspace?: string;
+  apiWorkspace?: string;
   port?: number;
   lanMode?: LanMode;
 }
@@ -130,6 +133,7 @@ export function loadConfig(
   const workspace = path.resolve(overrides.workspace ?? (env.PROTOTYPER_WORKSPACE || path.join(home, 'prototypes')));
   // Desain sistem dipisah dari prototype agar mudah dibedakan di disk.
   const dsWorkspace = path.resolve(overrides.dsWorkspace ?? (env.PROTOTYPER_DS_WORKSPACE || path.join(home, 'design-systems')));
+  const apiWorkspace = path.resolve(overrides.apiWorkspace ?? (env.PROTOTYPER_API_WORKSPACE || path.join(home, 'api-specs')));
 
   if (port >= portRange.start && port <= portRange.end) {
     throw new Error(t('portClash', { port, start: portRange.start, end: portRange.end }));
@@ -144,6 +148,7 @@ export function loadConfig(
     lanMode,
     workspace,
     dsWorkspace,
+    apiWorkspace,
     autoSyncAgents: env.PROTOTYPER_AUTO_SYNC !== '0',
     updateRepo: parseRepo(env.PROTOTYPER_UPDATE_REPO),
     updateCheck: env.PROTOTYPER_UPDATE_CHECK !== '0',

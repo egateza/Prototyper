@@ -35,6 +35,19 @@ const s = defineMessages({
     dsLocalTokens: '- Pakai token (custom property, variabel, atau konstanta tema) dan komponen yang sudah ada di sana untuk nilai visual, bukan nilai mentah (hex, px) yang ditulis ulang di tempat lain.',
     dsLocalAdd: '- Butuh warna, ukuran, atau komponen baru? Tambahkan di lokasi desain sistem itu dengan penamaan yang sama, lalu pakai dari sana, agar seluruh halaman tetap konsisten.',
     dsLocalNoRename: '- Jangan mengganti nama atau menghapus token/komponen yang sudah dipakai tanpa diminta.',
+    specHeading: '### API Spec',
+    specSourceIntro: 'Prototype ini adalah **API Spec** (kontrak API, OpenAPI 3.x) yang dipakai prototype lain. File spec: `{file}`; halaman `index.html` menampilkan dokumentasinya dari file itu.',
+    specSourceOps: '- Setiap operasi wajib punya `operationId`, `summary`, dan contoh respons (`example`/`examples`): prototype pemakai memakai contoh itu sebagai data.',
+    specSourceSchemas: '- Struktur data didefinisikan sekali di `components.schemas` lalu dirujuk dengan `$ref`; jangan menulis ulang struktur yang sama di beberapa operasi.',
+    specSourceNoBreak: '- Jangan mengganti nama atau menghapus endpoint/field yang sudah ada tanpa diminta: prototype pemakai bergantung padanya. Tambahkan yang baru, atau tandai yang lama `deprecated: true`.',
+    specSourceSync: '- Periksa spec dengan `prototyper api show {id}`, lalu sebarkan ke prototype pemakai: `prototyper api sync {id}` (daftar pemakai: `prototyper api list --json`).',
+    specUseIntro: 'Prototype ini memakai API Spec **{spec}**. Salinan file spec-nya (OpenAPI) ada di `{dir}/`. Daftar endpoint: `prototyper api show {id}`.',
+    specUseFollow: '- Ikuti spec itu untuk endpoint, nama field, tipe, dan nilai enum. Data contoh di halaman diambil dari `example`/`examples` di spec agar realistis dan konsisten. Jangan mengarang endpoint atau field yang tidak ada di spec.',
+    specUseNoEdit: '- **Jangan mengedit file di `{dir}/`**: tertimpa saat sinkron.',
+    specUseAdd: '- Tampilan butuh data atau endpoint yang belum ada di spec? Tambahkan di API Spec `{spec}` (foldernya: `prototyper info {spec} --json` → `path`), lalu `prototyper api sync {id}`. Bila tidak yakin bentuknya, tanyakan dulu ke pengguna.',
+    specLocalIntro: 'Prototype ini punya spec API sendiri (OpenAPI) di `{file}`. Baca dulu sebelum menampilkan atau mengubah data.',
+    specLocalFollow: '- Ikuti spec itu untuk endpoint, nama field, tipe, dan nilai enum; pakai `example`/`examples` di sana sebagai data contoh.',
+    specLocalAdd: '- Butuh endpoint atau field baru? Tambahkan ke spec itu dulu, lalu pakai di halaman, agar spec dan tampilan tetap sejalan.',
     multiline:
       "Teks lebih dari satu baris (daftar, paragraf) **jangan** dikirim sebagai argumen: di Windows terpotong di baris pertama. Kirim lewat stdin dengan `--file -`, mis. `prototyper comments reply {id} <commentId> --file - <<'EOF'` … `EOF` (berlaku juga untuk `add` dan `ask`), atau tulis ke file di luar folder prototype lalu `--file <path>`.",
     intro: 'Folder ini adalah prototype **{name}** (id `{id}`, mode {type}) yang dikelola Prototyper.',
@@ -75,6 +88,19 @@ const s = defineMessages({
     dsLocalTokens: '- Use the tokens (custom properties, variables, or theme constants) and components already defined there for visual values, not raw values (hex, px) repeated elsewhere.',
     dsLocalAdd: '- Need a new color, size, or component? Add it to that design system location with the same naming, then use it from there, so all pages stay consistent.',
     dsLocalNoRename: '- Do not rename or remove tokens/components that are already in use unless asked.',
+    specHeading: '### API Spec',
+    specSourceIntro: 'This prototype is an **API Spec** (API contract, OpenAPI 3.x) used by other prototypes. Spec file: `{file}`; the `index.html` page renders its documentation from that file.',
+    specSourceOps: '- Every operation must have an `operationId`, a `summary`, and response examples (`example`/`examples`): prototypes using the spec use those examples as data.',
+    specSourceSchemas: '- Define data structures once in `components.schemas` and reference them with `$ref`; do not repeat the same structure in several operations.',
+    specSourceNoBreak: '- Do not rename or remove existing endpoints/fields unless asked: prototypes using the spec depend on them. Add new ones, or mark old ones `deprecated: true`.',
+    specSourceSync: '- Check the spec with `prototyper api show {id}`, then push it to the prototypes using it: `prototyper api sync {id}` (list of users: `prototyper api list --json`).',
+    specUseIntro: 'This prototype uses the API Spec **{spec}**. A copy of its spec file (OpenAPI) is in `{dir}/`. List of endpoints: `prototyper api show {id}`.',
+    specUseFollow: '- Follow that spec for endpoints, field names, types, and enum values. Sample data on the pages comes from the `example`/`examples` in the spec so it stays realistic and consistent. Do not invent endpoints or fields that are not in the spec.',
+    specUseNoEdit: '- **Do not edit files in `{dir}/`**: they are overwritten on sync.',
+    specUseAdd: '- Does the UI need data or an endpoint that is not in the spec yet? Add it to the API Spec `{spec}` (its folder: `prototyper info {spec} --json` → `path`), then run `prototyper api sync {id}`. If unsure about its shape, ask the user first.',
+    specLocalIntro: 'This prototype has its own API spec (OpenAPI) in `{file}`. Read it before showing or changing data.',
+    specLocalFollow: '- Follow that spec for endpoints, field names, types, and enum values; use its `example`/`examples` as sample data.',
+    specLocalAdd: '- Need a new endpoint or field? Add it to that spec first, then use it on the pages, so the spec and the UI stay in line.',
     multiline:
       "Do **not** pass text with more than one line (lists, paragraphs) as an argument: on Windows it is cut off after the first line. Send it through stdin with `--file -`, e.g. `prototyper comments reply {id} <commentId> --file - <<'EOF'` … `EOF` (also works for `add` and `ask`), or write it to a file outside the prototype folder and use `--file <path>`.",
     intro: 'This folder is the prototype **{name}** (id `{id}`, {type} mode) managed by Prototyper.',
@@ -201,6 +227,50 @@ function designSystemLines(m: Manifest, l: Locale): string[] {
   return [];
 }
 
+/** Aturan API Spec: untuk API Spec itu sendiri, prototype yang memakainya, atau spec sendiri. */
+function apiSpecLines(m: Manifest, l: Locale): string[] {
+  const a = m.apiSpec;
+  if (a?.source) {
+    const file = (a.file ?? 'openapi.yaml').replace(/\\/g, '/');
+    return [
+      s.in(l, 'specHeading'),
+      '',
+      s.in(l, 'specSourceIntro', { file }),
+      '',
+      s.in(l, 'specSourceOps'),
+      s.in(l, 'specSourceSchemas'),
+      s.in(l, 'specSourceNoBreak'),
+      s.in(l, 'specSourceSync', { id: m.id }),
+      '',
+    ];
+  }
+  if (a?.use) {
+    const p = { spec: a.use, dir: (a.dir ?? 'api').replace(/\\/g, '/'), id: m.id };
+    return [
+      s.in(l, 'specHeading'),
+      '',
+      s.in(l, 'specUseIntro', p),
+      '',
+      s.in(l, 'specUseFollow'),
+      s.in(l, 'specUseNoEdit', p),
+      s.in(l, 'specUseAdd', p),
+      '',
+    ];
+  }
+  if (a?.local) {
+    return [
+      s.in(l, 'specHeading'),
+      '',
+      s.in(l, 'specLocalIntro', { file: a.local.replace(/\\/g, '/') }),
+      '',
+      s.in(l, 'specLocalFollow'),
+      s.in(l, 'specLocalAdd'),
+      '',
+    ];
+  }
+  return [];
+}
+
 /** Petunjuk teks multi-baris (argumen terpotong lewat shim .cmd di Windows). */
 export function multilineHint(id: string, locale: Locale = getProcessLocale()): string {
   return s.in(locale, 'multiline', { id });
@@ -234,6 +304,7 @@ export function prototyperSection(m: Manifest, home: string = resolveHome(), loc
     s.in(l, 'noManifest'),
     '',
     ...designSystemLines(m, l),
+    ...apiSpecLines(m, l),
     s.in(l, 'commentsHeading'),
     '',
     s.in(l, 'commentsIntro'),

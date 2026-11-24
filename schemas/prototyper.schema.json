@@ -93,6 +93,37 @@
           },
           "additionalProperties": false
         },
+        "apiSpec": {
+          "description": "API Spec: kontrak API (OpenAPI) yang dipakai bersama beberapa prototype",
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "true = prototype ini adalah API Spec (OpenAPI 3.x) yang dipakai prototype lain (dibuat dengan template api-spec)",
+              "type": "boolean"
+            },
+            "file": {
+              "description": "API Spec: file OpenAPI yang disalin ke prototype pemakai, relatif ke folder ini (default \"openapi.yaml\")",
+              "type": "string",
+              "minLength": 1
+            },
+            "use": {
+              "description": "Pemakai: id API Spec yang dipakai. Pasang dengan: prototyper api use <id> <api-spec>",
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+            },
+            "dir": {
+              "description": "Pemakai: folder salinan spec, relatif ke folder prototype (default \"api\")",
+              "type": "string",
+              "minLength": 1
+            },
+            "local": {
+              "description": "Spec sendiri: file OpenAPI milik prototype ini (mis. \"docs/openapi.yaml\"), relatif ke folder prototype",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
         "type": {
           "type": "string",
           "const": "static"
@@ -232,6 +263,37 @@
                 "type": "string",
                 "minLength": 1
               }
+            }
+          },
+          "additionalProperties": false
+        },
+        "apiSpec": {
+          "description": "API Spec: kontrak API (OpenAPI) yang dipakai bersama beberapa prototype",
+          "type": "object",
+          "properties": {
+            "source": {
+              "description": "true = prototype ini adalah API Spec (OpenAPI 3.x) yang dipakai prototype lain (dibuat dengan template api-spec)",
+              "type": "boolean"
+            },
+            "file": {
+              "description": "API Spec: file OpenAPI yang disalin ke prototype pemakai, relatif ke folder ini (default \"openapi.yaml\")",
+              "type": "string",
+              "minLength": 1
+            },
+            "use": {
+              "description": "Pemakai: id API Spec yang dipakai. Pasang dengan: prototyper api use <id> <api-spec>",
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+            },
+            "dir": {
+              "description": "Pemakai: folder salinan spec, relatif ke folder prototype (default \"api\")",
+              "type": "string",
+              "minLength": 1
+            },
+            "local": {
+              "description": "Spec sendiri: file OpenAPI milik prototype ini (mis. \"docs/openapi.yaml\"), relatif ke folder prototype",
+              "type": "string",
+              "minLength": 1
             }
           },
           "additionalProperties": false

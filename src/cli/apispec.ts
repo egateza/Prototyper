@@ -1,0 +1,349 @@
+import type { Command } from 'commander';
+import { describeAgentFiles } from '../core/agentfiles.js';
+import {
+  apiSpecDir,
+  detachApiSpec,
+  detectSpecCandidates,
+  listApiSpecs,
+  listLocalApiSpecs,
+  prototypeSpec,
+  setLocalApiSpec,
+  syncApiSpec,
+  updateSpecDocs,
+  useApiSpec,
+  type SpecCopyAction,
+  type SpecCopyState,
+} from '../core/apispec.js';
+import type { Registry } from '../core/registry.js';
+import { printJson } from './output.js';
+import { defineMessages } from '../core/i18n.js';
+
+interface Ctx {
+  json: boolean;
+  registry: Registry;
+  config: { home: string };
+}
+
+type Act = (fn: (ctx: Ctx, args: Array<string | undefined>, cmd: Command) => Promise<void>) => (...raw: unknown[]) => Promise<void>;
+
+const t = defineMessages({
+  id: {
+    copyCreated: 'disalin',
+    copyUpdated: 'diperbarui',
+    copyUnchanged: 'sudah sama',
+    sourceMissing: 'file spec tidak ada di API Spec',
+    stateOk: 'terbaru',
+    stateOutdated: 'berbeda (perlu sync)',
+    stateMissing: 'belum disalin (perlu sync)',
+    agentInstructions: '  Petunjuk agent: {line}',
+    apiDesc: 'API Spec: kontrak API (OpenAPI) yang dipakai bersama beberapa prototype',
+    apiHelp: [
+      '',
+      'Alur:',
+      '  prototyper new kasir-api -t api-spec             # buat API Spec (openapi.yaml + halaman dokumentasi)',
+      '  prototyper api use kasir-grosir kasir-api        # pasang ke prototype yang sudah ada',
+      '  prototyper new laporan --api-spec kasir-api      # atau langsung saat membuat prototype',
+      '  prototyper api show kasir-grosir                 # daftar endpoint yang berlaku untuk prototype',
+      '  prototyper api sync kasir-api                    # sebarkan perubahan ke semua pemakai',
+      '  prototyper api local kasir docs/openapi.yaml     # prototype punya spec sendiri: catat lokasinya',
+    ].join('\n'),
+    listDesc: 'daftar API Spec beserta prototype pemakainya',
+    noneYet: 'Belum ada API Spec. Buat dengan: prototyper new <id> -t api-spec',
+    localHeader: 'Spec sendiri (di folder prototype):',
+    invalid: 'tidak valid: {error}',
+    opsCount: '{n} endpoint',
+    notUsedYet: '  Belum dipakai prototype mana pun.',
+    needsSync: 'perlu sync',
+    upToDate: 'terbaru',
+    notRegistered: 'API Spec tidak terdaftar',
+    showDesc: 'tampilkan endpoint dari spec yang berlaku untuk prototype (miliknya, salinannya, atau spec sendiri)',
+    roleSource: 'API Spec',
+    roleUse: 'memakai {spec}',
+    roleLocal: 'spec sendiri',
+    noOps: '  (belum ada endpoint)',
+    schemas: '  Skema: {names}',
+    useDesc: 'pasang API Spec ke prototype: salin file spec dan catat di prototyper.json',
+    optDir: 'folder salinan di prototype (default api)',
+    used: '✓ "{id}" memakai API Spec "{spec}" ({file}: {action})',
+    syncDesc: 'salin ulang file spec: id prototype = prototype itu, id API Spec = semua pemakainya, kosong = semua',
+    noConsumers: 'Tidak ada prototype yang memakai API Spec ini.',
+    statusDesc: 'status salinan API Spec di satu prototype',
+    isSpec: '"{id}" adalah API Spec; dipakai: {consumers}',
+    noneParen: '(belum ada)',
+    usesOwn: '"{id}" memakai spec sendiri: {file}{state}',
+    notFound: ' (tidak ditemukan)',
+    usesUnregistered: '"{id}" memakai "{spec}", tetapi API Spec itu tidak terdaftar.',
+    noSpec: '"{id}" tidak memakai API Spec.',
+    usesStatus: '"{id}" memakai "{spec}" ({file}): {state}',
+    localDesc: 'catat file spec OpenAPI milik prototype sendiri; tanpa file = tampilkan tebakan lokasi',
+    currentlyRecorded: 'Tercatat sekarang: {file}',
+    noCandidates: 'Tidak ada file OpenAPI yang terdeteksi. Isi manual: prototyper api local <id> <file>',
+    candidatesHeader: 'Kemungkinan file spec:',
+    recordWith: 'Catat dengan: prototyper api local {id} <file>',
+    localSet: '✓ "{id}" memakai spec sendiri: {file}',
+    replaces: '  Menggantikan API Spec "{spec}" (folder salinannya dibiarkan).',
+    notYetExists: '  Belum ada (tetap dicatat).',
+    detachDesc: 'lepas API Spec dari prototype (hapus dari prototyper.json; tidak ada file yang dihapus)',
+    detachedLocal: '✓ Spec sendiri "{id}" tidak lagi dicatat ({file} tidak disentuh).',
+    detached: '✓ "{id}" tidak lagi memakai "{spec}". Folder {dir}/ dibiarkan; hapus manual bila tidak dipakai.',
+    docsDesc: 'perbarui halaman dokumentasi API Spec (docs.js, docs.css) ke versi Prototyper ini; openapi.yaml & index.html tidak disentuh',
+    optCreate: 'buat juga file yang belum ada',
+    docsOutdated: '  Halaman docs versi lama: prototyper api docs {id}',
+    docsCreated: 'dibuat',
+    docsUpdated: 'diperbarui',
+    docsUnchanged: 'sudah terbaru',
+    docsSkipped: 'tidak ada (dilewati; pakai --create untuk membuat)',
+  },
+  en: {
+    copyCreated: 'copied',
+    copyUpdated: 'updated',
+    copyUnchanged: 'already the same',
+    sourceMissing: 'spec file missing in the API Spec',
+    stateOk: 'up to date',
+    stateOutdated: 'different (needs sync)',
+    stateMissing: 'not copied yet (needs sync)',
+    agentInstructions: '  Agent instructions: {line}',
+    apiDesc: 'API Specs: API contracts (OpenAPI) shared by several prototypes',
+    apiHelp: [
+      '',
+      'Workflow:',
+      '  prototyper new shop-api -t api-spec               # create an API Spec (openapi.yaml + documentation page)',
+      '  prototyper api use checkout shop-api              # use it in an existing prototype',
+      '  prototyper new report --api-spec shop-api         # or right when creating a prototype',
+      '  prototyper api show checkout                      # endpoints that apply to a prototype',
+      '  prototyper api sync shop-api                      # push changes to all prototypes using it',
+      '  prototyper api local shop docs/openapi.yaml       # prototype has its own spec: record its location',
+    ].join('\n'),
+    listDesc: 'list API Specs and the prototypes using them',
+    noneYet: 'No API Specs yet. Create one with: prototyper new <id> -t api-spec',
+    localHeader: 'Own specs (in the prototype folder):',
+    invalid: 'invalid: {error}',
+    opsCount: '{n} endpoints',
+    notUsedYet: '  Not used by any prototype yet.',
+    needsSync: 'needs sync',
+    upToDate: 'up to date',
+    notRegistered: 'API Spec not registered',
+    showDesc: 'show the endpoints of the spec that applies to a prototype (its own, its copy, or a local spec)',
+    roleSource: 'API Spec',
+    roleUse: 'uses {spec}',
+    roleLocal: 'own spec',
+    noOps: '  (no endpoints yet)',
+    schemas: '  Schemas: {names}',
+    useDesc: 'use an API Spec in a prototype: copy the spec file and record it in prototyper.json',
+    optDir: 'folder for the copy in the prototype (default api)',
+    used: '✓ "{id}" uses API Spec "{spec}" ({file}: {action})',
+    syncDesc: 'copy the spec file again: prototype id = that prototype, API Spec id = all prototypes using it, empty = all',
+    noConsumers: 'No prototypes use this API Spec.',
+    statusDesc: 'status of the API Spec copy in one prototype',
+    isSpec: '"{id}" is an API Spec; used by: {consumers}',
+    noneParen: '(none yet)',
+    usesOwn: '"{id}" uses its own spec: {file}{state}',
+    notFound: ' (not found)',
+    usesUnregistered: '"{id}" uses "{spec}", but that API Spec is not registered.',
+    noSpec: '"{id}" does not use an API Spec.',
+    usesStatus: '"{id}" uses "{spec}" ({file}): {state}',
+    localDesc: "record the prototype's own OpenAPI spec file; without a file = show likely locations",
+    currentlyRecorded: 'Currently recorded: {file}',
+    noCandidates: 'No OpenAPI files detected. Enter it manually: prototyper api local <id> <file>',
+    candidatesHeader: 'Likely spec files:',
+    recordWith: 'Record with: prototyper api local {id} <file>',
+    localSet: '✓ "{id}" uses its own spec: {file}',
+    replaces: '  Replaces API Spec "{spec}" (its copy folder was left in place).',
+    notYetExists: '  Not there yet (recorded anyway).',
+    detachDesc: 'detach the API Spec from a prototype (removes it from prototyper.json; no files are deleted)',
+    detachedLocal: '✓ The own spec of "{id}" is no longer recorded ({file} not touched).',
+    detached: '✓ "{id}" no longer uses "{spec}". Folder {dir}/ was left in place; delete it manually if unused.',
+    docsDesc: 'update the API Spec documentation page (docs.js, docs.css) to this Prototyper version; openapi.yaml & index.html are not touched',
+    optCreate: 'also create files that are missing',
+    docsOutdated: '  Old documentation page: prototyper api docs {id}',
+    docsCreated: 'created',
+    docsUpdated: 'updated',
+    docsUnchanged: 'already up to date',
+    docsSkipped: 'missing (skipped; use --create to create it)',
+  },
+});
+
+const copyLabel = (a: SpecCopyAction | null): string =>
+  a === 'created' ? t('copyCreated') : a === 'updated' ? t('copyUpdated') : a === 'unchanged' ? t('copyUnchanged') : t('sourceMissing');
+
+const stateLabel = (s: SpecCopyState | null): string =>
+  s === 'ok' ? t('stateOk') : s === 'outdated' ? t('stateOutdated') : s === 'missing' ? t('stateMissing') : s === 'source-missing' ? t('sourceMissing') : t('notRegistered');
+
+/** Perintah `prototyper api …`: API Spec yang dipakai bersama beberapa prototype. */
+export function registerApiSpecCommands(program: Command, act: Act): void {
+  const api = program.command('api').alias('api-spec').description(t('apiDesc')).addHelpText('after', t('apiHelp'));
+
+  api
+    .command('list')
+    .alias('ls')
+    .description(t('listDesc'))
+    .action(
+      act(async (ctx) => {
+        const list = await listApiSpecs(ctx.registry);
+        const locals = await listLocalApiSpecs(ctx.registry);
+        if (ctx.json) return printJson({ apiSpecs: list, locals });
+        if (!list.length && !locals.length) {
+          console.log(t('noneYet'));
+          return;
+        }
+        if (locals.length) {
+          console.log(t('localHeader'));
+          for (const l of locals) {
+            const st = !l.exists ? t('notFound') : l.error ? ` — ${t('invalid', { error: l.error })}` : ` — ${t('opsCount', { n: l.operations })}`;
+            console.log(`  · ${l.id}  ${l.file}${st}`);
+          }
+          if (list.length) console.log('');
+        }
+        for (const s of list) {
+          const head = s.error ? t('invalid', { error: s.error }) : `${s.title}${s.version ? ` v${s.version}` : ''}, ${t('opsCount', { n: s.operations })}`;
+          console.log(`${s.id}  ${s.file}  ${head}  (${s.path})`);
+          if (s.docsOutdated) console.log(t('docsOutdated', { id: s.id }));
+          if (!s.consumers.length) console.log(t('notUsedYet'));
+          for (const c of s.consumers) console.log(`  · ${c.id}  ${c.file ?? `${c.dir}/`}  ${c.outdated ? t('needsSync') : t('upToDate')}`);
+        }
+      }),
+    );
+
+  api
+    .command('show <id>')
+    .description(t('showDesc'))
+    .action(
+      act(async (ctx, [id]) => {
+        const r = await prototypeSpec(ctx.registry, id ?? '');
+        if (ctx.json) return printJson(r);
+        const role = r.role === 'source' ? t('roleSource') : r.role === 'use' ? t('roleUse', { spec: r.apiSpec }) : t('roleLocal');
+        console.log(`${r.id} (${role}): ${r.file}`);
+        if (!r.spec) {
+          console.log(`  ${r.error ?? ''}`);
+          process.exitCode = 1;
+          return;
+        }
+        console.log(`  ${r.spec.title}${r.spec.version ? ` v${r.spec.version}` : ''} · OpenAPI ${r.spec.openapi}`);
+        if (!r.spec.operations.length) console.log(t('noOps'));
+        const w = Math.max(0, ...r.spec.operations.map((o) => o.path.length));
+        for (const o of r.spec.operations) {
+          const extra = [o.operationId, o.summary].filter(Boolean).join(' — ');
+          console.log(`  ${o.method.padEnd(6)} ${o.path.padEnd(w)}  ${extra}${o.deprecated ? ' (deprecated)' : ''}`);
+        }
+        if (r.spec.schemas.length) console.log(t('schemas', { names: r.spec.schemas.join(', ') }));
+      }),
+    );
+
+  api
+    .command('use <id> <apiSpec>')
+    .description(t('useDesc'))
+    .option('--dir <folder>', t('optDir'))
+    .action(
+      act(async (ctx, [id, specId], cmd) => {
+        const o = cmd.opts<{ dir?: string }>();
+        const r = await useApiSpec(ctx.registry, id ?? '', specId ?? '', { home: ctx.config.home, ...(o.dir ? { dir: o.dir } : {}) });
+        if (ctx.json) return printJson(r);
+        console.log(t('used', { id: r.id, spec: r.apiSpec, file: r.file, action: copyLabel(r.action) }));
+        for (const line of describeAgentFiles(r.agentFiles)) console.log(t('agentInstructions', { line }));
+      }),
+    );
+
+  api
+    .command('sync [id]')
+    .description(t('syncDesc'))
+    .action(
+      act(async (ctx, [id]) => {
+        const results = await syncApiSpec(ctx.registry, id);
+        if (ctx.json) return printJson(results);
+        if (!results.length) console.log(t('noConsumers'));
+        for (const r of results) {
+          if (r.error) {
+            console.log(`✗ ${r.id}: ${r.error}`);
+            continue;
+          }
+          const changed = r.action === 'created' || r.action === 'updated';
+          console.log(`${changed ? '✓' : '·'} ${r.id} ← ${r.apiSpec}: ${r.file} ${copyLabel(r.action)}`);
+        }
+        if (results.some((r) => r.error)) process.exitCode = 1;
+      }),
+    );
+
+  api
+    .command('status <id>')
+    .description(t('statusDesc'))
+    .action(
+      act(async (ctx, [id]) => {
+        const list = await listApiSpecs(ctx.registry);
+        const c = list.flatMap((s) => s.consumers).find((x) => x.id === id);
+        const own = list.find((s) => s.id === id);
+        const local = (await listLocalApiSpecs(ctx.registry)).find((x) => x.id === id);
+        if (ctx.json) return printJson(c ?? own ?? local ?? null);
+        if (local) {
+          const state = !local.exists ? t('notFound') : local.error ? ` — ${t('invalid', { error: local.error })}` : ` — ${t('opsCount', { n: local.operations })}`;
+          console.log(t('usesOwn', { id: local.id, file: local.file, state }));
+          return;
+        }
+        if (own) {
+          console.log(t('isSpec', { id: own.id, consumers: own.consumers.map((x) => x.id).join(', ') || t('noneParen') }));
+          return;
+        }
+        if (!c) {
+          // Pemakai API Spec yang tidak terdaftar tidak muncul di daftar di atas.
+          const p = await ctx.registry.require(id ?? '');
+          const use = p.manifest?.apiSpec?.use;
+          console.log(use ? t('usesUnregistered', { id: p.id, spec: use }) : t('noSpec', { id: p.id }));
+          return;
+        }
+        console.log(t('usesStatus', { id: c.id, spec: c.use, file: c.file ?? `${c.dir}/`, state: stateLabel(c.state) }));
+      }),
+    );
+
+  api
+    .command('local <id> [file]')
+    .description(t('localDesc'))
+    .action(
+      act(async (ctx, [id, file]) => {
+        if (!file) {
+          const p = await ctx.registry.require(id ?? '');
+          const skip = p.manifest?.apiSpec?.use ? [apiSpecDir(p.manifest)] : [];
+          const candidates = await detectSpecCandidates(p.path, { skip });
+          if (ctx.json) return printJson({ id: p.id, candidates, current: p.manifest?.apiSpec?.local ?? null });
+          if (p.manifest?.apiSpec?.local) console.log(t('currentlyRecorded', { file: p.manifest.apiSpec.local }));
+          if (!candidates.length) console.log(t('noCandidates'));
+          else {
+            console.log(t('candidatesHeader'));
+            for (const c of candidates) console.log(`  ${c}`);
+            console.log(t('recordWith', { id: p.id }));
+          }
+          return;
+        }
+        const r = await setLocalApiSpec(ctx.registry, id ?? '', file, { home: ctx.config.home });
+        if (ctx.json) return printJson(r);
+        console.log(t('localSet', { id: r.id, file: r.file }));
+        if (r.replaced) console.log(t('replaces', { spec: r.replaced }));
+        if (!r.exists) console.log(t('notYetExists'));
+        else if (r.error) console.log(`  ${t('invalid', { error: r.error })}`);
+        for (const line of describeAgentFiles(r.agentFiles)) console.log(t('agentInstructions', { line }));
+      }),
+    );
+
+  api
+    .command('docs <id>')
+    .description(t('docsDesc'))
+    .option('--create', t('optCreate'))
+    .action(
+      act(async (ctx, [id], cmd) => {
+        const r = await updateSpecDocs(ctx.registry, id ?? '', { create: cmd.opts<{ create?: boolean }>().create === true });
+        if (ctx.json) return printJson(r);
+        const label = { created: t('docsCreated'), updated: t('docsUpdated'), unchanged: t('docsUnchanged'), skipped: t('docsSkipped') };
+        for (const f of r.files) console.log(`${f.action === 'created' || f.action === 'updated' ? '✓' : '·'} ${f.file}: ${label[f.action]}`);
+      }),
+    );
+
+  api
+    .command('detach <id>')
+    .description(t('detachDesc'))
+    .action(
+      act(async (ctx, [id]) => {
+        const r = await detachApiSpec(ctx.registry, id ?? '', { home: ctx.config.home });
+        if (ctx.json) return printJson(r);
+        if (r.local) console.log(t('detachedLocal', { id: r.id, file: r.local }));
+        else console.log(t('detached', { id: r.id, spec: r.apiSpec, dir: r.dir }));
+      }),
+    );
+}

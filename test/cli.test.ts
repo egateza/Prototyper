@@ -68,6 +68,26 @@ describe('CLI', () => {
     expect(readFileSync(path.join(home, 'ws', 'dari-cli', 'index.html'), 'utf8')).toBe('<!doctype html><title>A</title>');
   }, 60_000);
 
+  it('api: new -t api-spec, new --api-spec, list, show, sync, local, detach', () => {
+    const home = tmpDir('prototyper-home-');
+    const s = cli(home, ['new', 'cli-api', '-t', 'api-spec']);
+    expect(s.code).toBe(0);
+    expect(s.json.path).toBe(path.join(home, 'api-specs', 'cli-api'));
+    const p = cli(home, ['new', 'cli-kasir', '--api-spec', 'cli-api']);
+    expect(p.code).toBe(0);
+    expect(p.json).toMatchObject({ apiSpec: { apiSpec: 'cli-api', file: 'api/openapi.yaml', action: 'created' } });
+    expect(cli(home, ['api', 'list']).json).toMatchObject({ apiSpecs: [{ id: 'cli-api', consumers: [{ id: 'cli-kasir', state: 'ok' }] }] });
+    const show = cli(home, ['api', 'show', 'cli-kasir']);
+    expect(show.json).toMatchObject({ role: 'use', apiSpec: 'cli-api', spec: { title: 'cli-api' } });
+    expect(cli(home, ['api', 'sync', 'cli-api']).json).toMatchObject([{ id: 'cli-kasir', action: 'unchanged', error: null }]);
+    expect(cli(home, ['api', 'local', 'cli-kasir']).json).toMatchObject({ candidates: [], current: null }); // salinan api/ dilewati
+    expect(cli(home, ['api', 'local', 'cli-kasir', 'api/openapi.yaml']).json).toMatchObject({ file: 'api/openapi.yaml', replaced: 'cli-api' });
+    expect(cli(home, ['api', 'detach', 'cli-kasir']).json).toMatchObject({ local: 'api/openapi.yaml' });
+    const bad = cli(home, ['api', 'use', 'cli-kasir', 'tidak-ada']);
+    expect(bad.code).not.toBe(0);
+    expect(bad.json).toMatchObject({ error: { code: 'NOT_FOUND' } });
+  });
+
   it('new: template vite dengan --no-install', () => {
     const home = tmpDir('prototyper-home-');
     const r = cli(home, ['new', 'vite-cli', '-t', 'vite-vanilla', '--no-install']);

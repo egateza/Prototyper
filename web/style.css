@@ -382,6 +382,26 @@ dialog.small p { margin: 0; }
 .cm-page { font-family: var(--mono); font-size: 11.5px; color: var(--accent); }
 .cm-meta { color: var(--muted); font-size: 11.5px; margin-left: auto; }
 .cm-text { margin: 0; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Markdown di komentar/balasan (web/markdown.js): baris baru sudah jadi <br>, jadi tanpa pre-wrap */
+.cm-text.md { white-space: normal; min-width: 0; }
+.cm-text.md > :first-child { margin-top: 0; } .cm-text.md > :last-child { margin-bottom: 0; }
+.cm-text.md p, .cm-text.md ul, .cm-text.md ol, .cm-text.md pre, .cm-text.md blockquote, .cm-text.md .md-table { margin: 0 0 8px; }
+.cm-text.md .md-h { font-weight: 700; margin: 10px 0 4px; }
+.cm-text.md .md-h1, .cm-text.md .md-h2 { font-size: 1.08em; }
+.cm-text.md ul, .cm-text.md ol { padding-left: 20px; }
+.cm-text.md li + li { margin-top: 2px; }
+.cm-text.md li.md-d1 { margin-left: 16px; } .cm-text.md li.md-d2 { margin-left: 32px; } .cm-text.md li.md-d3 { margin-left: 48px; }
+.cm-text.md code { font: 12px var(--mono); background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+.cm-text.md pre { background: var(--surface-2); border-radius: var(--r-sm); padding: 8px 10px; overflow: auto; }
+.cm-text.md pre code { background: none; padding: 0; white-space: pre; }
+.cm-text.md blockquote { border-left: 3px solid var(--border-strong); padding-left: 10px; color: var(--fg-2); }
+.cm-text.md hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
+.cm-text.md a { color: var(--accent); }
+.cm-text.md .md-table { overflow-x: auto; max-width: 100%; }
+.cm-text.md table { border-collapse: collapse; font-size: 12.5px; min-width: 100%; }
+.cm-text.md th, .cm-text.md td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: normal; }
+.cm-text.md th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
+.cm-text.md td code { white-space: nowrap; }
 /* Balasan: pengguna = netral, agent = tint aksen; dibedakan latar, garis kiri, dan warna nama. */
 .cm-reply { border-left: 3px solid var(--border-strong); background: var(--surface-2); border-radius: 0 var(--r-sm) var(--r-sm) 0; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-size: 12.5px; }
 .cm-reply.user > b { color: var(--fg); }
@@ -597,6 +617,24 @@ dialog.small p { margin: 0; }
 .type-tag.ds { color: var(--accent); border-color: var(--accent); }
 .kv .ds-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .kv .ds-stale { color: var(--warn); font-weight: 600; }
+/* API Spec: hijau (sama dengan popup tray), beda dari desain sistem (ungu) dan prototype (biru) */
+.mono-av.spec { border-radius: 4px; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ok); }
+.kind-tag.spec { --k: var(--ok); }
+.ws-item .ds-mark.spec { color: var(--ok); }
+.ws-item .ds-mark.spec.stale { color: var(--warn); }
+.type-tag.spec { color: var(--ok); border-color: var(--ok); }
+.h-chip.spec { background: transparent; border: 1px solid color-mix(in oklab, var(--ok) 40%, transparent); color: var(--ok); font-weight: 600; }
+.h-card.spec { border-style: dashed; border-color: color-mix(in oklab, var(--ok) 40%, transparent); }
+.spec-ops summary { cursor: pointer; color: var(--fg-2); }
+.spec-ops ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; max-height: 260px; overflow: auto; }
+.spec-ops li { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; min-width: 0; }
+.spec-ops li code { font: 12px var(--mono); white-space: nowrap; }
+.spec-ops li .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spec-ops li.dep { opacity: .55; text-decoration: line-through; }
+.spec-ops .m { --m: var(--idle); flex: none; min-width: 52px; text-align: center; font: 700 10px/16px var(--mono); border-radius: 4px;
+  color: var(--m); background: color-mix(in oklab, var(--m) 14%, transparent); }
+.spec-ops .m.get { --m: var(--info); } .spec-ops .m.post { --m: var(--ok); } .spec-ops .m.put { --m: var(--warn); }
+.spec-ops .m.patch { --m: var(--accent); } .spec-ops .m.delete { --m: var(--err); }
 
 /* Palet perintah */
 .cmd { width: min(620px, calc(100vw - 32px)); margin-top: 12vh; }
