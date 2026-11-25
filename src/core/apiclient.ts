@@ -202,6 +202,23 @@ export interface ClientOptions {
 }
 
 /**
+ * Nama fungsi per operasi di `client.js` (dari `operationId`, atau method + path; identifier aman,
+ * tanpa bentrok). Dipakai juga untuk mencari pemakaian operasi di kode prototype (apiimpact.ts).
+ */
+export function clientFunctions(doc: Obj): Array<{ op: OpenApiOperation; name: string }> {
+  const used = new Set<string>();
+  return listOperations(doc).map((op) => {
+    const raw = op.operationId ?? `${op.method.toLowerCase()} ${op.path.replace(/[{}]/g, ' ')}`;
+    let id = toIdentifier(raw);
+    if (RESERVED.has(id)) id = `${id}_`;
+    let n = id;
+    for (let i = 2; used.has(n); i++) n = `${id}${i}`;
+    used.add(n);
+    return { op, name: n };
+  });
+}
+
+/**
  * Buat isi `client.js`: satu fungsi fetch per operasi (nama dari `operationId`) + typedef JSDoc
  * dari `components.schemas`. Tanpa dependensi; ES module untuk browser. Hasilnya deterministik
  * (dipakai untuk mendeteksi salinan usang).
@@ -210,19 +227,7 @@ export function generateClient(doc: Obj, opts: ClientOptions): string {
   const l = opts.locale ?? getProcessLocale();
   const tr = (key: Parameters<typeof t>[0], p?: Record<string, string>) => t.in(l, key, p);
   const tw = new TypeWriter(doc);
-  const ops = listOperations(doc);
-
-  const used = new Set<string>();
-  const fnName = (op: OpenApiOperation) => {
-    const raw = op.operationId ?? `${op.method.toLowerCase()} ${op.path.replace(/[{}]/g, ' ')}`;
-    let id = toIdentifier(raw);
-    if (RESERVED.has(id)) id = `${id}_`;
-    let n = id;
-    for (let i = 2; used.has(n); i++) n = `${id}${i}`;
-    used.add(n);
-    return n;
-  };
-  const named = ops.map((op) => ({ op, name: fnName(op) }));
+  const named = clientFunctions(doc);
 
   const out: string[] = [];
   out.push(`// ${tr('header', { spec: opts.spec, id: opts.consumer })}`);

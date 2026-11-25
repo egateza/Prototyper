@@ -84,25 +84,67 @@ export function normalizeGapPath(p: string): string {
   return `/${out.join('/')}`;
 }
 
-/**
- * Nama properti yang dikenal schema objek; null bila schema terbuka (tanpa `properties`, atau
- * `additionalProperties` selain false) sehingga field apa pun dianggap sah.
- */
-function knownProps(doc: Obj, schema: unknown, depth = 0): Set<string> | null {
+interface Shape {
+  /** Properti yang dikenal beserta schema-nya. */
+  props: Map<string, unknown>;
+  /** Field apa pun dianggap sah (tanpa `properties`, atau `additionalProperties` selain false). */
+  open: boolean;
+  /** Schema elemen array (`items`). */
+  items: unknown;
+  /** Schema bukan objek (mis. `{ type: 'null' }` / string) — diabaikan saat digabung di oneOf/anyOf/allOf. */
+  scalar: boolean;
+}
+
+/** Bentuk objek/array sebuah schema: properti dari `properties` + `allOf`/`oneOf`/`anyOf` (digabung). */
+function shapeOf(doc: Obj, schema: unknown, depth = 0): Shape {
   const s = deref(doc, schema);
-  if (!isObj(s) || depth > 8) return null;
-  const parts: Array<Set<string> | null> = [];
+  if (!isObj(s) || depth > 8) return { props: new Map(), open: true, items: undefined, scalar: false };
+  const parts: Shape[] = [];
   for (const key of ['allOf', 'oneOf', 'anyOf'] as const) {
     const list = s[key];
-    if (Array.isArray(list)) for (const x of list) parts.push(knownProps(doc, x, depth + 1));
+    if (Array.isArray(list)) for (const x of list) parts.push(shapeOf(doc, x, depth + 1));
   }
-  if (s.additionalProperties !== undefined && s.additionalProperties !== false) return null;
+  const types = Array.isArray(s.type) ? s.type : s.type === undefined ? [] : [s.type];
+  const own = isObj(s.properties);
+  const scalar = types.length > 0 && !types.includes('object') && !own && !parts.length;
+  const props = new Map<string, unknown>(own ? Object.entries(s.properties as Obj) : []);
+  let items = s.items;
+  const objectParts = parts.filter((p) => !p.scalar);
+  for (const p of objectParts) {
+    for (const [k, v] of p.props) if (!props.has(k)) props.set(k, v);
+    if (items === undefined) items = p.items;
+  }
+  const extra = s.additionalProperties !== undefined && s.additionalProperties !== false;
   // Bagian allOf/oneOf/anyOf yang terbuka membuat keseluruhan terbuka.
-  if (parts.some((x) => x === null)) return null;
-  if (!isObj(s.properties) && !parts.length) return null;
-  const all = new Set(isObj(s.properties) ? Object.keys(s.properties) : []);
-  for (const x of parts) if (x) for (const k of x) all.add(k);
-  return all;
+  const open = extra || objectParts.some((p) => p.open) || (!own && !objectParts.length);
+  return { props, open, items, scalar };
+}
+
+/** Batas pemeriksaan body bersarang (elemen array per tingkat, jumlah field asing). */
+export const NESTED_LIMITS = { depth: 8, items: 50, fields: 50 } as const;
+
+/**
+ * Field di `value` yang tidak ada di schema, rekursif ke objek dan elemen array: "diskon",
+ * "pelanggan", "item[].catatan". Objek/array di dalam field asing tidak diperiksa lagi.
+ */
+function unknownFields(doc: Obj, schema: unknown, value: unknown, prefix: string, out: Set<string>, depth = 0): void {
+  if (depth > NESTED_LIMITS.depth || out.size >= NESTED_LIMITS.fields) return;
+  if (Array.isArray(value)) {
+    const items = shapeOf(doc, schema).items;
+    if (items === undefined) return;
+    for (const v of value.slice(0, NESTED_LIMITS.items)) unknownFields(doc, items, v, `${prefix}[]`, out, depth + 1);
+    return;
+  }
+  if (!isObj(value)) return;
+  const shape = shapeOf(doc, schema);
+  for (const [k, v] of Object.entries(value)) {
+    const name = prefix ? `${prefix}.${k}` : k;
+    if (!shape.props.has(k)) {
+      if (!shape.open) out.add(name);
+      continue;
+    }
+    unknownFields(doc, shape.props.get(k), v, name, out, depth + 1);
+  }
 }
 
 export interface UnknownInput {
@@ -113,8 +155,9 @@ export interface UnknownInput {
 }
 
 /**
- * Parameter query dan field body (tingkat atas, JSON) yang tidak dideklarasikan operasi. Parameter
- * berawalan `_` (mis. cache buster `_=123`) dilewati; body yang bukan JSON objek tidak diperiksa.
+ * Parameter query dan field body JSON yang tidak dideklarasikan operasi. Field diperiksa sampai ke
+ * dalam objek dan elemen array ("item[].catatan"). Parameter berawalan `_` (mis. cache buster
+ * `_=123`) dilewati; body yang bukan JSON objek/array tidak diperiksa.
  */
 export function detectUnknown(doc: Obj, op: OpenApiOperation, input: UnknownInput): { params: string[]; fields: string[] } {
   const declared = new Set(op.params.filter((p) => p.in === 'query').map((p) => p.name));
@@ -128,11 +171,14 @@ export function detectUnknown(doc: Obj, op: OpenApiOperation, input: UnknownInpu
     } catch {
       value = undefined; // JSON rusak: mock tidak memvalidasi body
     }
-    if (isObj(value)) {
-      const media = op.requestBody ? pickMedia(op.requestBody.content) : null;
-      // Operasi tanpa requestBody: semua field tidak dikenal.
-      const known = op.requestBody ? (media ? knownProps(doc, media.media.schema) : null) : new Set<string>();
-      if (known) fields = Object.keys(value).filter((k) => !known.has(k));
+    if (!op.requestBody) {
+      // Operasi tanpa requestBody: semua field (tingkat atas) tidak dikenal.
+      if (isObj(value)) fields = Object.keys(value);
+    } else if (isObj(value) || Array.isArray(value)) {
+      const media = pickMedia(op.requestBody.content);
+      const found = new Set<string>();
+      if (media && media.media.schema !== undefined) unknownFields(doc, media.media.schema, value, '', found);
+      fields = [...found];
     }
   }
   return { params, fields };

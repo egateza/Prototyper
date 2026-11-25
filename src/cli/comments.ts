@@ -103,6 +103,7 @@ const t = defineMessages({
     specHint: '  Detail lengkap (operasi + skema): --json → spec',
     proposalFrom: '    ⇄ usulan dari {from}{endpoint}',
     proposalResultOf: '    ⇄ hasil usulan {comment} di API Spec {spec}',
+    specChangeOf: '    ⇄ perubahan API Spec {spec}{versions}: {endpoints}',
     notified: '  ⇄ "{id}" diberi tahu lewat komentar {comment} (giliran agent)',
   },
   en: {
@@ -186,6 +187,7 @@ const t = defineMessages({
     specHint: '  Full details (operations + schemas): --json → spec',
     proposalFrom: '    ⇄ proposal from {from}{endpoint}',
     proposalResultOf: '    ⇄ outcome of proposal {comment} on API Spec {spec}',
+    specChangeOf: '    ⇄ change to API Spec {spec}{versions}: {endpoints}',
     notified: '  ⇄ "{id}" was notified with comment {comment} (waiting for the agent)',
   },
 });
@@ -224,6 +226,11 @@ export function formatComment(c: Comment): string {
     lines.push(t('proposalFrom', { from: c.proposal.from, endpoint: ep ? ` · ${ep}` : '' }));
   }
   if (c.proposalResult) lines.push(t('proposalResultOf', { comment: c.proposalResult.comment, spec: c.proposalResult.spec }));
+  if (c.specChange) {
+    const v = c.specChange;
+    const versions = v.fromVersion || v.toVersion ? ` (${v.fromVersion ?? '?'} → ${v.toVersion ?? '?'})` : '';
+    lines.push(t('specChangeOf', { spec: v.spec, versions, endpoints: v.operations.join(', ') }));
+  }
   if (c.text) lines.push(indent(c.text, '    '));
   lines.push(...attachmentLines(c.attachments, '    '));
   for (const r of c.replies) {

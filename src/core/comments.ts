@@ -202,12 +202,31 @@ const proposalSchema = z.object({
   operationId: z.string().optional(),
   /** id celah (`.prototyper/api-gaps.json` peminta) asal usulan. */
   gap: z.string().optional(),
+  /** Salinan spec yang diubah di prototype peminta (relatif ke foldernya), bila usulan berisi perubahan salinan. */
+  copy: z.string().optional(),
+  /**
+   * Potongan OpenAPI usulan (`{ paths, components? }`): selama usulan open, mock peminta menjawab
+   * endpoint di dalamnya (apimock.ts `mergeDrafts`).
+   */
+  draft: z.record(z.string(), z.unknown()).optional(),
 });
 export type CommentProposal = z.output<typeof proposalSchema>;
 
 /** Komentar pemberitahuan di prototype peminta setelah usulannya ditutup di API Spec. */
 const proposalResultSchema = z.object({ spec: z.string(), comment: z.string() });
 export type CommentProposalResult = z.output<typeof proposalResultSchema>;
+
+/**
+ * Komentar otomatis di prototype pemakai saat `api sync` membawa perubahan yang memengaruhi
+ * endpoint yang dipakainya (apiimpact.ts). `operations` = "GET /produk/{id}" (path spec baru/lama).
+ */
+const specChangeSchema = z.object({
+  spec: z.string(),
+  fromVersion: z.string().nullable().default(null),
+  toVersion: z.string().nullable().default(null),
+  operations: z.array(z.string()).default([]),
+});
+export type CommentSpecChange = z.output<typeof specChangeSchema>;
 
 const commentSchema = z.preprocess(
   withRole,
@@ -237,6 +256,7 @@ const commentSchema = z.preprocess(
     replySeq: z.number().int().min(0).optional(),
     proposal: proposalSchema.optional(),
     proposalResult: proposalResultSchema.optional(),
+    specChange: specChangeSchema.optional(),
   }),
 );
 
@@ -777,6 +797,7 @@ export async function addComment(
     /** Hanya dari kode Prototyper (apiproposals.ts), bukan dari body request. */
     proposal?: CommentProposal;
     proposalResult?: CommentProposalResult;
+    specChange?: CommentSpecChange;
   },
   def: Source = USER_SOURCE,
 ): Promise<Comment> {
@@ -805,6 +826,7 @@ export async function addComment(
       ...deviceOf(src),
       ...(input.proposal ? { proposal: input.proposal } : {}),
       ...(input.proposalResult ? { proposalResult: input.proposalResult } : {}),
+      ...(input.specChange ? { specChange: input.specChange } : {}),
     };
     data.comments.push(c);
     return c;

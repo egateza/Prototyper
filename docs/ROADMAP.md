@@ -1,7 +1,7 @@
 # Roadmap Prototyper
 
 > Catatan rencana kerja setelah v0.1. Untuk arsitektur yang sudah berjalan lihat [`DESIGN.md`](DESIGN.md).
-> Terakhir diperbarui: 23 November 2026 (versi 0.4.1).
+> Terakhir diperbarui: 25 November 2026 (versi 0.4.2).
 
 ## Sudah selesai
 
@@ -29,6 +29,7 @@
 - [x] **Edit dari HP** (0.4.0): pairing perangkat dengan QR (`src/core/devices.ts`), hak akses per request (`src/server/access.ts`), tampilan mobile
 - [x] **Dialog pilih file/folder OS** untuk tombol **Pilih…** (0.4.0)
 - [x] **Ekspor halaman** ke PNG/JPG/PDF lewat Chromium headless (`prototyper export`, 0.4.1)
+- [x] **#6 API Spec** tahap A–D (DESIGN.md §10i): spec OpenAPI bersama + salinan di pemakai, mock server + `api/client.js`, celah & usulan dua arah (validasi body bersarang, mock sementara dari usulan), salinan yang diubah di pemakai, dan dampak perubahan spec ke pemakai yang terdampak (diff, komentar otomatis, `api sync --dry-run`, versi salinan)
 - [x] Tes jalan di Windows lewat `scripts/vitest.mjs` (normalisasi huruf drive)
 - [x] Commit baseline
 
@@ -42,6 +43,9 @@
 - [x] Stop run agent dari Web UI tidak meninggalkan proses `claude`/`node.exe` (diuji 23 Nov 2026 dengan Claude Code: `claude.exe` + `conhost.exe` mati, status `stopped`)
 - [x] Akses dari HP lewat LAN dan pairing (izin Windows Firewall untuk port 4000 dan 4100–4199). Diuji 23 Nov 2026 dari Android; jaringan laptop berprofil Public, aturan `prototyper.exe` dibuat Windows hanya untuk Public. Dari HP juga diuji: komentar, Kerjakan + Batalkan agent, start/stop prototype, dan operasi khusus komputer ditolak
 - [ ] Preset Gemini CLI / Copilot CLI dengan agent aslinya → tandai `tested` di `PRESETS`
+- [ ] API Spec tahap D di Web UI: dialog pratinjau dampak saat **Sebarkan**/**Sinkronkan**, toast komentar yang dibuat, chip ⇄ pada komentar `specChange`, dan versi `vA → vB` di baris API Spec pemakai (sudah diuji lewat tes route & CLI, belum di browser)
+- [ ] Mock sementara dari usulan di Web UI: kolom **Potongan spec + contoh data** di dialog Ajukan, tanda "mock sementara" di daftar usulan, dan "usulan cN (sementara)" di log Mock API (sudah diuji lewat tes & CLI, belum di browser)
+- [ ] Agent sungguhan mengerjakan komentar `specChange` di prototype pemakai (menyesuaikan kode setelah field dihapus/tipe berubah)
 
 ## Rencana
 
@@ -49,7 +53,7 @@ Urutan yang disarankan:
 
 1. Verifikasi yang tersisa di atas.
 2. **MCP server**.
-3. **#6 API Spec**: tahap A, B, dan C selesai (mock untuk mode command ditunda); berikutnya tahap D (perubahan spec → pemakai terdampak).
+3. **#6 API Spec**: tahap A–D selesai, termasuk **Ajukan perubahan ini ke spec**, validasi body bersarang, dan mock sementara dari usulan (mock untuk mode command ditunda); berikutnya butir "Nanti".
 4. Lanjutan #3 dan #4 (daftar di bawah), sesuai kebutuhan.
 
 ### #1 Membuat prototype baru
@@ -114,7 +118,7 @@ Keputusan awal (bisa diubah sebelum tahap A dimulai):
 - [x] Web UI: label **API Spec** di sidebar & tray, panel spec (daftar endpoint, pemakai, status, tombol Sinkronkan), pilihan spec di dialog **Baru**
 - [x] i18n (id + en) untuk semua teks, tes core + route + CLI, `examples/sembako-api`
 - [x] DESIGN.md §10i
-- [ ] Entri `web/whatsnew.json` (saat naik versi)
+- [ ] Entri `web/whatsnew.json` untuk API Spec (tahap A–D), saat naik versi
 
 #### Tahap B — Mock server (prototype terasa "hidup") — selesai untuk mode static
 
@@ -129,12 +133,13 @@ Keputusan awal (bisa diubah sebelum tahap A dimulai):
 
 #### Tahap C — Dua arah: kebutuhan prototype → spec — selesai
 
-- [x] **Deteksi celah** (`src/core/apigaps.ts`): mock mencatat request yang tidak cocok dengan spec (endpoint/method tidak ada, parameter query atau field body tingkat atas yang tak dikenal) ke `.prototyper/api-gaps.json` pemakai/spec sendiri, digabung per jenis + method + path (segmen mirip id → `{id}`); `prototyper api gaps <spec|prototype> [gap] [--ignore|--reopen|--clear] --json`; badge di panel spec, log mock menandai field/parameter tak dikenal. Request dari tombol **Coba** di API Spec sendiri tidak dicatat
+- [x] **Deteksi celah** (`src/core/apigaps.ts`): mock mencatat request yang tidak cocok dengan spec (endpoint/method tidak ada, parameter query atau field body yang tak dikenal, termasuk bersarang) ke `.prototyper/api-gaps.json` pemakai/spec sendiri, digabung per jenis + method + path (segmen mirip id → `{id}`); `prototyper api gaps <spec|prototype> [gap] [--ignore|--reopen|--clear] --json`; badge di panel spec, log mock menandai field/parameter tak dikenal. Request dari tombol **Coba** di API Spec sendiri tidak dicatat
 - [x] **Usulan** (`src/core/apiproposals.ts`): `prototyper api propose <prototype> "butuh …" [--endpoint "GET /…"] [--operation <operationId>] [--gap <n>]` (API Spec diambil dari `apiSpec.use` peminta) → komentar di API Spec dengan field `proposal` (`from`, `method`, `path`, `operationId`, `gap`), giliran agent, menempel ke elemen docs `#op-<operationId>` bila operasinya sudah ada; tombol **Ajukan ke spec** + baris **Usulan API** (usulan & celah) di Web UI; `prototyper api proposals <id>`
 - [x] Keputusan atas usulan tercatat di `DECISIONS.md` spec (alur komentar yang ada); saat ditutup, prototype peminta otomatis mendapat komentar `proposalResult` giliran agent (`api sync` + sesuaikan tampilan; ditutup lagi = balasan di komentar yang sama) dan celahnya `resolved`. Balasan terlihat dari peminta lewat `api proposals` / baris Usulan API
 - [x] `comments context` (CLI & route) menyertakan `spec`: operasi yang dirujuk komentar (usulan, operationId/path di teks atau balasan, elemen docs), skema `$ref`-nya, dan endpoint usulan yang belum ada di spec
 - Keputusan: **Ajukan ke spec** dari HP tidak dibuka (`POST …/api-spec/propose` tidak masuk `DEVICE_WRITES`); menutup usulan dari HP tetap memberi tahu peminta karena memakai route komentar biasa
-- Belum: mock sementara dari usulan (endpoint usulan langsung dijawab mock peminta sebelum spec diubah); validasi body bersarang (saat ini hanya field tingkat atas)
+- [x] **Validasi body bersarang**: celah `unknown-field` diperiksa sampai ke dalam objek dan elemen array mengikuti schema (`$ref`, `allOf`/`oneOf`/`anyOf`, `items`; `additionalProperties` = terbuka), mis. `POST /transaksi {item[].catatan}`; isi field asing tidak diperiksa lagi
+- [x] **Mock sementara dari usulan**: `api propose <id> "…" --spec <file>` (route `{ "spec": … }`, kolom **Potongan spec + contoh data** di dialog Ajukan) menyimpan potongan OpenAPI (`paths` + `components`) di `proposal.draft` dan menampilkannya di teks usulan. Selama usulan open, mock peminta menjawab endpoint di potongan itu (endpoint baru, atau menimpa operasi yang ada) dengan `X-Prototyper-Mock: proposal` + `X-Prototyper-Proposal: <id komentar>`, log mock menandainya "usulan cN (sementara)", dan request-nya tidak dicatat sebagai celah. Setelah ditutup, mock kembali mengikuti spec; perubahan bentuk saat spec diubah tertangkap diff tahap D. Endpoint usulan diambil dari potongan bila hanya berisi satu operasi
 
 #### Salinan yang diubah di pemakai — selesai
 
@@ -144,14 +149,15 @@ Berlaku untuk API Spec dan desain sistem (`src/core/copybase.ts`, DESIGN.md §10
 - [x] `api sync`/`api use`/`ds sync`/`ds use` tidak menimpa salinan `modified`/`conflict` (`kept`) tanpa `--force`; desain sistem per file, API Spec spec + `client.js` sekaligus
 - [x] Web UI: "diubah di sini" + tombol **Timpa** (konfirmasi), "n diubah di pemakai" di sumber, toast salinan yang dilewati; CLI `status`/`list` dan petunjuk agent ikut
 - [x] Salinan lama tanpa catatan: dicatat saat masih sama dengan sumber; yang sudah berbeda tetap `outdated` (ditimpa sync seperti dulu)
-- [ ] **Ajukan perubahan ini ke spec** untuk salinan `modified`, berisi perbedaan salinan vs sumber (butuh diff spec tahap D)
+- [x] **Ajukan perubahan ini ke spec** untuk salinan `modified`/`conflict`: `prototyper api propose <id> --copy ["teks"]` (route `{ "copy": true }`, tombol **Ajukan perubahan ini** di samping **Timpa**, atau centang di dialog Ajukan) → usulan berisi perbedaan salinan vs spec (diff tahap D) + lokasi file salinan, `proposal.copy`; perbedaan di satu endpoint menempel ke operasinya. Saat ditutup, peminta diarahkan ke `api sync --force`. Pada `conflict` ada catatan bahwa sebagian perbedaan bisa berasal dari spec yang lebih baru
 
-#### Tahap D — Perubahan spec → pemakai terdampak
+#### Tahap D — Perubahan spec → pemakai terdampak — selesai
 
-- [ ] Diff antara salinan pemakai dan spec terbaru saat `api sync`: endpoint/field ditambah, dihapus, tipe berubah; tandai *breaking* vs aman
-- [ ] Hanya pemakai yang benar-benar memakai operasi terdampak (dilihat dari `client.js` / log mock / pencarian path di kode) yang diberi **komentar otomatis** giliran agent, mis. "`GET /produk` kehilangan field `stok`; sesuaikan UI"
-- [ ] `api sync --dry-run` menampilkan dampak per pemakai sebelum menyalin
-- [ ] Versi spec (`info.version`) dicatat di salinan; tampil di panel pemakai
+- [x] **Diff** salinan pemakai vs spec terbaru (`src/core/apidiff.ts`): endpoint ditambah/dihapus/usang, parameter, body request, kode respons, field (rekursif lewat `$ref`/`allOf`), tipe & nullable, enum; tiap perubahan bertingkat `breaking` / `warning` (perlu dicek) / `safe` dari sudut pandang pemakai (mis. field respons dihapus = breaking, di request = perlu dicek; nilai enum respons baru = perlu dicek). Ganti nama parameter path tidak dianggap perubahan
+- [x] **Pemakaian operasi** (`src/core/apiimpact.ts`): panggilan fungsi `client.js` di kode, path endpoint di string (method dari `method: 'POST'`/`axios.post(` di dekatnya, tanpa itu GET), dan log mock daemon; folder salinan, `node_modules`, build dilewati. Hanya pemakai yang memakai endpoint dengan perubahan breaking/perlu dicek yang mendapat **komentar otomatis** giliran agent (field `specChange`: spec, versi, endpoint), berisi daftar perubahan + lokasi pemakaian; perubahan berikutnya = balasan di komentar yang masih open. `comments context` menyertakan definisi terbaru endpoint itu
+- [x] `api sync --dry-run` (route `{ "dryRun": true }`) menampilkan dampak per pemakai tanpa menyalin; `--no-notify` / `{ "notify": false }` tanpa komentar. Web UI: **Sebarkan**/**Sinkronkan** menampilkan pratinjau dampak (konfirmasi) bila ada perubahan breaking/perlu dicek, lalu toast komentar yang dibuat
+- [x] Versi spec (`info.version`) salinan vs API Spec: `version`/`latestVersion` di status pemakai, tampil di baris API Spec pemakai (`v0.1.0 → v0.2.0`) dan `api status`; hasil sync berisi `fromVersion`/`toVersion`. Petunjuk agent API Spec: naikkan `info.version`, cek `--dry-run` sebelum menyebarkan
+- Belum: pemakaian lewat string path yang dirakit dinamis tidak terdeteksi (jadi tidak diberi komentar; dampaknya tetap terlihat di `--dry-run`); `$ref` ke file lain
 
 #### Nanti / belum diputuskan
 
@@ -159,7 +165,6 @@ Berlaku untuk API Spec dan desain sistem (`src/core/copybase.ts`, DESIGN.md §10
 - Data mock yang berubah (state sederhana dalam memori untuk POST/PUT/DELETE) agar alur CRUD bisa dicoba.
 - Impor spec dari URL atau Postman collection.
 - Tool MCP untuk spec (`list_operations`, `propose_api_change`) setelah MCP server ada.
-- Mock sementara dari usulan: potongan OpenAPI di usulan dijawab mock peminta (`X-Prototyper-Mock: proposal`) sampai usulan diputuskan, agar UI tidak tertahan.
 - Sengaja **tidak**: menghasilkan kode backend sungguhan; Prototyper tetap alat prototyping.
 
 Catatan keamanan: mock berjalan di port prototype, bukan di daemon, jadi `src/server/access.ts` dan `DEVICE_WRITES` tidak berubah. Route baru `api-spec` di daemon mengikuti aturan yang sama dengan route `design-system` (perubahan hanya dari loopback). Route tahap C (`…/api-spec/propose`, `PATCH|DELETE …/api-spec/gaps`) juga hanya dari loopback. Bila **Ajukan ke spec** dari HP dibutuhkan, `POST …/api-spec/propose` perlu masuk `DEVICE_WRITES` (setara membuat komentar); belum dilakukan.

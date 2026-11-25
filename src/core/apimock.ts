@@ -62,8 +62,10 @@ export interface MockEntry {
   example: string | null;
   /** Peringatan: contoh/status yang diminta tidak ada di spec. */
   warning: string | null;
-  /** Parameter query / field body (tingkat atas) yang tidak ada di spec; null bila semuanya dikenal. */
+  /** Parameter query / field body (termasuk bersarang, "item[].catatan") yang tidak ada di spec; null bila semuanya dikenal. */
   unknown?: { params: string[]; fields: string[] } | null;
+  /** Dijawab dari potongan spec usulan yang masih open (id komentar usulan di API Spec), bukan dari spec. */
+  proposal?: string;
   ms: number;
 }
 
@@ -328,6 +330,46 @@ export function buildMockResponse(doc: Obj, op: OpenApiOperation, prefs: MockPre
   return { status, contentType: /charset/i.test(type) ? type : `${type}; charset=utf-8`, body, example, warning };
 }
 
+// ---------- Mock sementara dari usulan ----------
+
+/** Potongan spec di usulan yang masih open (apiproposals.ts `proposalDrafts`). */
+export interface ProposalDraft {
+  /** Id komentar usulan di API Spec. */
+  comment: string;
+  /** `{ paths, components? }` */
+  draft: Obj;
+}
+
+/** Bagian `components` yang digabung per nama dari potongan usulan. */
+const DRAFT_COMPONENTS = ['schemas', 'responses', 'parameters', 'requestBodies', 'examples', 'headers'] as const;
+
+/**
+ * Gabungkan potongan spec usulan ke dokumen spec: operasi di potongan menimpa operasi dengan path +
+ * method yang sama (atau menambah yang baru), komponen ditimpa per nama. Usulan yang lebih baru
+ * menang. Mengembalikan dokumen baru + asal tiap operasi usulan ("GET /path" → id komentar).
+ */
+export function mergeDrafts(doc: Obj, drafts: ProposalDraft[]): { doc: Obj; from: Map<string, string> } {
+  const from = new Map<string, string>();
+  if (!drafts.length) return { doc, from };
+  const paths: Obj = { ...(isObj(doc.paths) ? doc.paths : {}) };
+  const comps: Obj = { ...(isObj(doc.components) ? doc.components : {}) };
+  for (const d of drafts) {
+    const dp = isObj(d.draft.paths) ? d.draft.paths : {};
+    for (const [p, rawItem] of Object.entries(dp)) {
+      if (!isObj(rawItem)) continue;
+      const cur = deref(doc, paths[p]);
+      paths[p] = { ...(isObj(cur) ? cur : {}), ...rawItem };
+      for (const m of Object.keys(rawItem)) if (isObj(rawItem[m]) && m !== 'parameters') from.set(`${m.toUpperCase()} ${p}`, d.comment);
+    }
+    const dc = isObj(d.draft.components) ? d.draft.components : {};
+    for (const key of DRAFT_COMPONENTS) {
+      if (!isObj(dc[key])) continue;
+      comps[key] = { ...(isObj(comps[key]) ? comps[key] : {}), ...dc[key] };
+    }
+  }
+  return { doc: { ...doc, paths, components: comps }, from };
+}
+
 // ---------- Route di server static ----------
 
 export interface MockServerOptions {
@@ -341,6 +383,8 @@ export interface MockServerOptions {
   log: MockLog;
   /** Dipanggil untuk request yang tidak cocok dengan spec (dicatat ke api-gaps.json, lihat apigaps.ts). */
   onGap?: (gap: GapInput) => void;
+  /** Potongan spec dari usulan prototype ini yang masih open: dijawab mock sebelum spec diubah. */
+  drafts?: () => Promise<ProposalDraft[]>;
 }
 
 /** Konfigurasi mock untuk halaman di server prototype (basePath, delayMs). */
@@ -405,7 +449,10 @@ async function handle(req: FastifyRequest, reply: FastifyReply, opts: MockServer
     reply.code(503).send(errorBody('NOT_FOUND', lt('noSpec', { error: r?.error ?? 'spec' })));
     return finish();
   }
-  const route = matchRoute(r.doc, rest);
+  const drafts = opts.drafts ? await opts.drafts().catch(() => []) : [];
+  const merged = mergeDrafts(r.doc, drafts);
+  const doc = merged.doc;
+  const route = matchRoute(doc, rest);
   const method = req.method === 'HEAD' ? 'GET' : req.method;
   const op = route?.ops.get(method) ?? null;
   if (!route || !op) {
@@ -416,7 +463,7 @@ async function handle(req: FastifyRequest, reply: FastifyReply, opts: MockServer
       const allow = [...route.ops.keys()].join(', ');
       reply.code(405).header('Allow', allow).send(errorBody('BAD_REQUEST', lt('noMethod', { path: route.path, method: req.method, allow })));
     } else {
-      const near = similarEndpoints(r.doc, method, rest);
+      const near = similarEndpoints(doc, method, rest);
       const similar = near.length ? lt('similar', { list: near.join(', ') }) : '';
       reply.code(404).send(errorBody('NOT_FOUND', lt('noRoute', { method: req.method, path: rest, id: opts.id, similar }), near));
     }
@@ -424,14 +471,20 @@ async function handle(req: FastifyRequest, reply: FastifyReply, opts: MockServer
   }
   entry.route = route.path;
   entry.operationId = op.operationId;
-  const unknown = detectUnknown(r.doc, op, { query, contentType: req.headers['content-type'], body: req.body });
+  // Operasi dari usulan yang masih open: jawaban sementara, bukan celah baru.
+  const proposal = merged.from.get(`${method} ${route.path}`);
+  if (proposal) {
+    entry.proposal = proposal;
+    reply.header('X-Prototyper-Mock', 'proposal').header('X-Prototyper-Proposal', proposal);
+  }
+  const unknown = detectUnknown(doc, op, { query, contentType: req.headers['content-type'], body: req.body });
   if (unknown.params.length || unknown.fields.length) {
     entry.unknown = unknown;
     const base = { method: req.method, path: route.path, sample: entry.url };
-    if (unknown.params.length) opts.onGap?.({ ...base, kind: 'unknown-param', names: unknown.params });
-    if (unknown.fields.length) opts.onGap?.({ ...base, kind: 'unknown-field', names: unknown.fields });
+    if (!proposal && unknown.params.length) opts.onGap?.({ ...base, kind: 'unknown-param', names: unknown.params });
+    if (!proposal && unknown.fields.length) opts.onGap?.({ ...base, kind: 'unknown-field', names: unknown.fields });
   }
-  const res = buildMockResponse(r.doc, op, prefs);
+  const res = buildMockResponse(doc, op, prefs);
   entry.example = res.example;
   entry.warning = res.warning;
   const wait = prefs.delay ?? opts.config.delayMs;

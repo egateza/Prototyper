@@ -4,6 +4,8 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Config } from './config.js';
 import { recordGap, type GapInput } from './apigaps.js';
+import { proposalDrafts } from './apiproposals.js';
+import { Registry } from './registry.js';
 import { MockLog, registerMock } from './apimock.js';
 import { effectiveSpecFile, mockConfig, ownSpecFile, readMarkdownScript, readSpec, SPEC_JSON_PATH, SPEC_MARKDOWN_PATH } from './apispec.js';
 import { AppError, errorBody, errorMessage } from './errors.js';
@@ -387,6 +389,8 @@ export class Runtime {
           specFile: () => effectiveSpecFile(dir, m),
           log: this.mockLog(run.id),
           ...(gaps ? { onGap: (g: GapInput) => void recordGap(dir, g).catch((err) => logs.system(lt('logGapFailed', { error: errorMessage(err) }))) } : {}),
+          // Pemakai: endpoint dari usulannya yang masih open dijawab sementara (apiproposals.ts).
+          ...(m.apiSpec?.use ? { drafts: () => proposalDrafts(new Registry(this.config.home), run.id) } : {}),
         });
       }
       const liveReload = cfg.inject && cfg.liveReload;

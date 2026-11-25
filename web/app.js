@@ -710,7 +710,7 @@ function renderMockLog() {
   if (!box || box.hidden || !base) return;
   const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
   const note = (e) => e.match === 'no-route' ? t('mockNoRoute') : e.match === 'no-method' ? t('mockNoMethod') : e.match === 'no-spec' ? t('mockNoSpec')
-    : [e.operationId, e.example && e.example !== 'example' ? (e.example === 'schema' ? t('mockFromSchema') : `example=${e.example}`) : ''].filter(Boolean).join(' · ');
+    : [e.operationId, e.example && e.example !== 'example' ? (e.example === 'schema' ? t('mockFromSchema') : `example=${e.example}`) : '', e.proposal ? t('mockFromProposal', { comment: e.proposal }) : ''].filter(Boolean).join(' · ');
   const rows = mockv.rows.map((e) => {
     const d = new Date(e.ts);
     const ts = Number.isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 8);
@@ -911,6 +911,7 @@ document.addEventListener('click', (e) => {
     case 'spec-detach': return p && specDetach(p);
     case 'spec-docs': return p && specDocs(p);
     case 'spec-propose': return p && openProposeDialog(p, el.dataset.gap);
+    case 'spec-propose-copy': return p && openProposeDialog(p, '', true);
     case 'gap-ignore': return p && ignoreGap(p, el.dataset.gap);
     case 'add': return openAdd();
     case 'new': return openNew();
@@ -1660,6 +1661,11 @@ function proposalChipHtml(c) {
   if (c.proposalResult) {
     const r = c.proposalResult;
     return `<button type="button" class="cm-anchor-chip cm-prop-chip" data-act="select" data-id="${esc(r.spec)}" title="${t('cmProposalResultTitle', { spec: esc(r.spec) })}">⇄<span>${t('cmProposalResult', { comment: esc(r.comment), spec: esc(r.spec) })}</span></button>`;
+  }
+  if (c.specChange) {
+    const v = c.specChange;
+    const ver = v.fromVersion || v.toVersion ? ` ${esc(v.fromVersion ?? '?')} → ${esc(v.toVersion ?? '?')}` : '';
+    return `<button type="button" class="cm-anchor-chip cm-prop-chip" data-act="select" data-id="${esc(v.spec)}" title="${t('cmSpecChangeTitle', { spec: esc(v.spec), endpoints: esc(v.operations.join(', ')) })}">⇄<span>${t('cmSpecChange', { spec: esc(v.spec) })}${ver}</span></button>`;
   }
   return '';
 }
@@ -2861,10 +2867,12 @@ function specRowHtml(p) {
       ? `<button type="button" class="ds-link" data-act="select" data-id="${esc(a.use)}" title="${t('specOpen')}">${esc(info.name)}</button>`
       : `<code>${esc(a.use)}</code>${spec.list ? ` <span class="ds-stale">${t('specNotRegistered')}</span>` : ''}`;
     const state = !c ? '' : c.state === 'source-missing' ? ` · <span class="ds-stale">${t('specSourceMissing')}</span>`
-      : c.changedHere ? ` · <span class="ds-stale" title="${t('specChangedHereTitle')}">${t(c.state === 'conflict' ? 'copyConflict' : 'copyChangedHere')}</span>${b('spec-sync-force', t('copyOverwrite'), t('copyOverwriteTitle', { id: a.use }))}`
+      : c.changedHere ? ` · <span class="ds-stale" title="${t('specChangedHereTitle')}">${t(c.state === 'conflict' ? 'copyConflict' : 'copyChangedHere')}</span>${info ? b('spec-propose-copy', t('specProposeCopyBtn'), t('specProposeCopyTitle', { id: a.use })) : ''}${b('spec-sync-force', t('copyOverwrite'), t('copyOverwriteTitle', { id: a.use }))}`
         : c.outdated ? ` · <span class="ds-stale">${t('dsNeedsSync')}</span>` : ` · <span class="muted">${t('dsUpToDate')}</span>`;
+    const ver = c?.version || c?.latestVersion
+      ? ` · <span class="mono muted" title="${t('specVersionTitle')}">v${esc(c.version ?? '?')}${c.latestVersion && c.latestVersion !== c.version ? ` → v${esc(c.latestVersion)}` : ''}</span>` : '';
     const gaps = c?.gaps ? ` · <span class="ds-stale" title="${t('specGapsTitle')}">⚠ ${t('specGapsCount', { n: c.gaps })}</span>` : '';
-    return `${name} <span class="mono muted">${esc(c?.file ?? `${a.dir ?? 'api'}/`)}</span>${state}${gaps}${c ? b('spec-sync', t('syncInstr'), t('specSyncOneTitle', { id: p.id }), ICON.restart) : ''}${info ? b('spec-propose', t('specProposeBtn'), t('specProposeTitle', { id: a.use })) : ''}${b('spec-use', t('dsChange'), t('specChangeTitle'))}${b('spec-detach', t('dsDetach'), t('specDetachSharedTitle'))}`;
+    return `${name} <span class="mono muted">${esc(c?.file ?? `${a.dir ?? 'api'}/`)}</span>${ver}${state}${gaps}${c ? b('spec-sync', t('syncInstr'), t('specSyncOneTitle', { id: p.id }), ICON.restart) : ''}${info ? b('spec-propose', t('specProposeBtn'), t('specProposeTitle', { id: a.use })) : ''}${b('spec-use', t('dsChange'), t('specChangeTitle'))}${b('spec-detach', t('dsDetach'), t('specDetachSharedTitle'))}`;
   }
   if (a?.local) {
     const info = spec.locals?.find((x) => x.id === p.id);
@@ -2924,7 +2932,7 @@ function specProposalsHtml(p) {
     const link = src
       ? `<button type="button" class="ds-link" data-act="select" data-id="${esc(c.proposal.from)}" title="${t('specPropOpenFrom')}">${esc(c.proposal.from)}</button>`
       : `<button type="button" class="ds-link" data-act="select" data-id="${esc(use)}" title="${t('specPropOpenSpec')}">${esc(use)}</button>`;
-    return `<li><code class="pid">${esc(c.id)}</code><span class="cm-wait prop-st ${st[0]}">${st[1]}</span>${link}${ep ? `<code>${esc(ep)}</code>` : ''}<span class="muted prop-text">${esc(snippet(markdownToPlain(c.text), 120))}</span></li>`;
+    return `<li><code class="pid">${esc(c.id)}</code><span class="cm-wait prop-st ${st[0]}">${st[1]}</span>${link}${ep ? `<code>${esc(ep)}</code>` : ''}${c.proposal.draft && c.status === 'open' ? `<span class="type-tag spec" title="${t('specPropDraftTitle')}">${t('specPropDraft')}</span>` : ''}<span class="muted prop-text">${esc(snippet(markdownToPlain(c.text), 120))}</span></li>`;
   }).join('');
   if (!gapItems && !propItems) {
     if (p.manifest?.apiSpec?.local) return `<span class="muted">${t('specNoGapsLocal')}</span>`;
@@ -2936,7 +2944,7 @@ function specProposalsHtml(p) {
 
 // ---------- Ajukan ke API Spec (dialog) ----------
 const prop = { for: null };
-function openProposeDialog(p, gapId = '') {
+function openProposeDialog(p, gapId = '', withCopy = false) {
   if (!LOCAL) return toast(RO_TITLE, true);
   const use = p.manifest?.apiSpec?.use;
   if (!use) return;
@@ -2948,6 +2956,10 @@ function openProposeDialog(p, gapId = '') {
   $('#prop-gap').innerHTML = `<option value="">${t('proposeGapNone')}</option>${gaps.map((g) => `<option value="${esc(g.id)}">${esc(g.id)} · ${esc(gapLabel(g))} (${g.count}×)</option>`).join('')}`;
   $('#prop-gap').value = gaps.some((g) => g.id === gapId) ? gapId : '';
   $('#prop-gap-row').hidden = !gaps.length;
+  // Salinan yang diubah langsung di prototype ini: perbedaannya bisa ikut diajukan.
+  const changed = !!spec.list?.find((x) => x.id === use)?.consumers.find((c) => c.id === p.id)?.changedHere;
+  $('#prop-copy-row').hidden = !changed;
+  $('#prop-copy').checked = changed && withCopy;
   $('#dlg-propose').showModal();
   $('#prop-text').focus();
 }
@@ -2955,10 +2967,16 @@ $('#prop-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const p = byId(prop.for);
   if (!p) return $('#dlg-propose').close();
-  const body = { text: $('#prop-text').value.trim(), endpoint: $('#prop-endpoint').value.trim(), gap: $('#prop-gap').value };
+  const body = {
+    text: $('#prop-text').value.trim(),
+    endpoint: $('#prop-endpoint').value.trim(),
+    gap: $('#prop-gap').value,
+    copy: !$('#prop-copy-row').hidden && $('#prop-copy').checked,
+    spec: $('#prop-spec').value.trim(),
+  };
   const err = $('#prop-err');
   err.hidden = true;
-  if (!body.text && !body.gap) {
+  if (!body.text && !body.gap && !body.copy && !body.spec) {
     err.textContent = t('proposeNeedText');
     err.hidden = false;
     return;
@@ -3005,15 +3023,42 @@ async function specAction(p, fn) {
     await refresh(true);
   }
 }
+/** Satu baris pratinjau dampak per pemakai (dialog sebelum sinkron). */
+function specImpactLine(r) {
+  const i = r.impact;
+  const ver = r.fromVersion !== r.toVersion && (r.fromVersion || r.toVersion) ? ` (${r.fromVersion ?? '?'} → ${r.toVersion ?? '?'})` : '';
+  const counts = t('specImpactCounts', { breaking: i.counts.breaking, warning: i.counts.warning, safe: i.counts.safe });
+  const kept = r.action === 'kept' ? ` · ${t('copyChangedHere')}` : '';
+  if (!i.affected.length) return `${r.id}${ver}: ${counts}${kept} · ${t('specImpactNotUsed')}`;
+  return `${r.id}${ver}: ${counts}${kept} · ${t('specImpactUsed', { endpoints: i.affected.slice(0, 4).join(', ') + (i.affected.length > 4 ? ' …' : '') })}`;
+}
+
 function specSync(p, force = false) {
   return specAction(p, async () => {
-    const { results } = await api('POST', `/api/prototypes/${enc(p.id)}/api-spec/sync`, force ? { force: true } : undefined);
+    const url = `/api/prototypes/${enc(p.id)}/api-spec/sync`;
+    // Pratinjau dulu: bila ada perubahan breaking/perlu dicek, tampilkan dampaknya per pemakai.
+    const preview = (await api('POST', url, { dryRun: true, ...(force ? { force: true } : {}) })).results;
+    const risky = preview.filter((r) => r.impact && (r.impact.counts.breaking || r.impact.counts.warning));
+    if (risky.length) {
+      const notify = risky.filter((r) => r.impact.affected.length && (r.action === 'updated'));
+      const ok = await confirmDialog({
+        title: t('specImpactTitle', { name: p.name }),
+        body: notify.length ? t('specImpactBodyNotify', { ids: notify.map((r) => r.id).join(', ') }) : t('specImpactBody'),
+        list: risky.map(specImpactLine),
+        ok: t('dsSyncBtn'),
+        tone: 'primary',
+      });
+      if (!ok) return;
+    }
+    const { results } = await api('POST', url, force ? { force: true } : {});
     const failed = results.filter((r) => r.error);
     const changed = results.filter((r) => r.action === 'created' || r.action === 'updated');
     const kept = results.filter((r) => r.action === 'kept');
+    const noticed = results.filter((r) => r.notice);
     if (failed.length) toast(t('dsSyncFailed', { list: failed.map((r) => `${r.id} (${r.error})`).join(', ') }), true);
     else if (!results.length) toast(t('specNoConsumers'));
     else toast(changed.length ? t('specSyncedTo', { ids: changed.map((r) => r.id).join(', ') }) : t('dsAllCopiesUpToDate'));
+    if (noticed.length) toast(t('specNoticeToast', { list: noticed.map((r) => `${r.id} (${r.notice.comment})`).join(', ') }));
     if (kept.length) toast(t('copyKeptToast', { ids: kept.map((r) => r.id).join(', ') }), true);
   });
 }

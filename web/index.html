@@ -311,6 +311,13 @@
         <label for="prop-endpoint"><span data-i18n="proposeEndpoint">Endpoint</span> <small class="muted" data-i18n="proposeEndpointSub">(opsional, mis. GET /produk/{id}/stok)</small></label>
         <input id="prop-endpoint" placeholder="GET /produk/{id}/stok" autocomplete="off" spellcheck="false">
       </div>
+      <details class="field" id="prop-spec-row">
+        <summary><span data-i18n="proposeSpec">Potongan spec + contoh data</span> <small class="muted" data-i18n="proposeSpecSub">(opsional; mock prototype ini menjawabnya sementara)</small></summary>
+        <textarea id="prop-spec" rows="8" spellcheck="false" class="mono" placeholder="paths:&#10;  /produk/{id}/stok:&#10;    get:&#10;      responses:&#10;        '200':&#10;          description: Stok per gudang&#10;          content:&#10;            application/json:&#10;              example: [{ gudang: Pusat, jumlah: 20 }]"></textarea>
+      </details>
+      <label class="check" id="prop-copy-row" hidden>
+        <input type="checkbox" id="prop-copy"> <span data-i18n="proposeCopy">Sertakan perubahan di salinan spec prototype ini</span>
+      </label>
       <label class="field" id="prop-gap-row" hidden>
         <span data-i18n="proposeGap">Dari celah mock</span>
         <select id="prop-gap"></select>

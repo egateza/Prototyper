@@ -6,6 +6,8 @@ import { APP_DIR } from './appfiles.js';
 import { CLIENT_FILE, generateClient } from './apiclient.js';
 import { MOCK_DEFAULT_BASE, mockBasePath } from './openapi.js';
 import { countOpenGaps } from './apigaps.js';
+import { consumerImpact, notifySpecChange, type ConsumerImpact, type SpecChangeNotice } from './apiimpact.js';
+import type { MockEntry } from './apimock.js';
 import { baseEntry, combineStates, copyFileState, copySource, isChangedHere, readCopies, recordCopies, type CopyState } from './copybase.js';
 import { apiSpecTemplateFiles } from './apispectemplate.js';
 import { listComments } from './comments.js';
@@ -285,6 +287,10 @@ export interface SpecConsumerStatus {
   changedHere: boolean;
   /** Celah open yang dicatat mock pemakai (request yang tidak cocok spec, lihat apigaps.ts). */
   gaps: number;
+  /** `info.version` salinan di prototype ini; null bila belum ada/tidak terbaca/tanpa versi. */
+  version: string | null;
+  /** `info.version` spec terbaru di API Spec. */
+  latestVersion: string | null;
 }
 
 export interface ApiSpecInfo {
@@ -368,6 +374,29 @@ interface Have {
   recorded: boolean;
 }
 
+/** `info.version` dari isi file spec; null bila tidak terbaca. */
+function versionOf(buf: Buffer | null, file: string): string | null {
+  if (!buf) return null;
+  try {
+    const doc = parseSpecText(buf.toString('utf8'), file);
+    const v = isObj(doc.info) ? doc.info.version : null;
+    return typeof v === 'string' && v.trim() ? v : typeof v === 'number' ? String(v) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Dokumen spec dari isi file; null bila tidak valid. */
+function docOf(buf: Buffer, file: string): Record<string, unknown> | null {
+  try {
+    const doc = parseSpecText(buf.toString('utf8'), file);
+    summarizeSpec(doc);
+    return doc;
+  } catch {
+    return null;
+  }
+}
+
 /** Isi salinan spec & client.js saat ini dan statusnya. */
 async function copyState(p: CopyPlan, want: Expected, consumerDir: string, source: string): Promise<Have> {
   const copies = await readCopies(consumerDir);
@@ -410,7 +439,7 @@ export async function specConsumerStatus(list: ResolvedPrototype[], consumer: Va
   const spec = list.find((p) => p.id === use);
   const gaps = await countOpenGaps(consumer.path);
   if (!spec?.manifest || !isApiSpec(spec.manifest)) {
-    return { ...base, file: null, client: null, found: false, state: null, outdated: false, changedHere: false, gaps };
+    return { ...base, file: null, client: null, found: false, state: null, outdated: false, changedHere: false, gaps, version: null, latestVersion: null };
   }
   const p = plan(spec as Valid, consumer, dir);
   const source = copySource('api-spec', use);
@@ -428,6 +457,8 @@ export async function specConsumerStatus(list: ResolvedPrototype[], consumer: Va
     outdated: state === 'outdated' || state === 'missing',
     changedHere: isChangedHere(state),
     gaps,
+    version: versionOf(have?.spec ?? null, p.rel),
+    latestVersion: want ? versionOf(want.spec, p.rel) : null,
   };
 }
 
@@ -468,30 +499,52 @@ interface CopyResult {
   action: SpecCopyAction;
   /** Status salinan sebelum disalin. */
   state: SpecCopyState;
+  /** `info.version` salinan sebelum disalin, dan spec yang disalin. */
+  fromVersion: string | null;
+  toVersion: string | null;
+  /** Perbedaan salinan lama vs spec baru + endpoint terdampak yang dipakai pemakai; null bila tidak dihitung/tidak ada salinan lama. */
+  impact: ConsumerImpact | null;
+}
+
+interface CopyOptions {
+  force?: boolean;
+  /** Hanya hitung apa yang akan terjadi; tidak ada file yang ditulis. */
+  dryRun?: boolean;
+  /** Hitung dampak perubahan (diff + pemakaian operasi). */
+  impact?: boolean;
+  mock?: MockEntry[] | null;
 }
 
 /**
  * Salin spec dan tulis client.js; hanya file yang berbeda yang ditulis. Salinan yang diubah di
  * prototype pemakai (modified/conflict) dibiarkan (`kept`) kecuali `force`.
  */
-async function copySpec(spec: Valid, consumer: ResolvedPrototype, dir: string, force = false): Promise<CopyResult> {
+async function copySpec(spec: Valid, consumer: ResolvedPrototype, dir: string, opts: CopyOptions = {}): Promise<CopyResult> {
   const p = plan(spec, consumer, dir);
   const source = copySource('api-spec', spec.id);
   const want = await expected(p, spec.id, consumer.id);
-  if (!want) return { file: p.rel, client: null, action: 'source-missing', state: 'source-missing' };
+  if (!want) return { file: p.rel, client: null, action: 'source-missing', state: 'source-missing', fromVersion: null, toVersion: null, impact: null };
   const have = await copyState(p, want, consumer.path, source);
   const client = want.client ? p.clientRel : null;
-  const base = { file: p.rel, client, state: have.state };
+  const base = { file: p.rel, client, state: have.state, fromVersion: versionOf(have.spec, p.rel), toVersion: versionOf(want.spec, p.rel) };
   if (have.state === 'ok') {
-    if (!have.recorded) await record(p, want, consumer.path, source);
-    return { ...base, action: 'unchanged' };
+    if (!have.recorded && !opts.dryRun) await record(p, want, consumer.path, source);
+    return { ...base, action: 'unchanged', impact: null };
   }
-  if (isChangedHere(have.state) && !force) return { ...base, action: 'kept' };
+  let impact: ConsumerImpact | null = null;
+  if (opts.impact && have.spec && !have.spec.equals(want.spec)) {
+    const before = docOf(have.spec, p.rel);
+    const after = docOf(want.spec, p.rel);
+    if (before && after) impact = await consumerImpact(consumer.path, before, after, { copyDir: dir, basePath: p.basePath, mock: opts.mock ?? null });
+  }
+  if (isChangedHere(have.state) && !opts.force) return { ...base, action: 'kept', impact };
+  const action: SpecCopyAction = have.spec ? 'updated' : 'created';
+  if (opts.dryRun) return { ...base, action, impact };
   await fs.mkdir(path.dirname(p.dest), { recursive: true });
   if (!have.spec?.equals(want.spec)) await fs.writeFile(p.dest, want.spec);
   if (want.client && !have.client?.equals(want.client)) await fs.writeFile(p.clientDest, want.client);
   await record(p, want, consumer.path, source);
-  return { ...base, action: have.spec ? 'updated' : 'created' };
+  return { ...base, action, impact };
 }
 
 /** Ubah `apiSpec` di prototyper.json (isi mentah dipertahankan agar file tetap ringkas). */
@@ -535,7 +588,8 @@ export async function useApiSpec(
 
   const value: SpecManifest = { use: spec.id, ...(dir !== SPEC_DEFAULT_DIR ? { dir } : {}) };
   const m = await writeSpecField(p, value); // validasi dir (relatif, tanpa "..") sebelum menyalin
-  const copied = await copySpec(spec, { ...p, manifest: m }, dir, opts.force === true);
+  const r = await copySpec(spec, { ...p, manifest: m }, dir, { force: opts.force === true });
+  const copied = { file: r.file, client: r.client, action: r.action, state: r.state };
   const agentFiles = await syncAgentFiles(p.path, m, { home: opts.home ?? registry.home });
   return { id: p.id, apiSpec: spec.id, dir, ...copied, agentFiles };
 }
@@ -545,17 +599,38 @@ export interface SpecSyncResult {
   apiSpec: string;
   file: string | null;
   client: string | null;
+  /** Yang dilakukan (atau, dengan dryRun, yang akan dilakukan). */
   action: SpecCopyAction | null;
   /** Status salinan sebelum disinkron; null bila gagal. */
   state: SpecCopyState | null;
+  /** `info.version` salinan sebelum sinkron dan spec yang disalin. */
+  fromVersion: string | null;
+  toVersion: string | null;
+  /** Perubahan spec bagi pemakai ini + endpoint terdampak yang dipakainya (lihat apiimpact.ts). */
+  impact: ConsumerImpact | null;
+  /** Komentar otomatis di pemakai untuk endpoint terdampak (bukan dryRun, salinan benar-benar diperbarui). */
+  notice: SpecChangeNotice | null;
+  dryRun: boolean;
   error: string | null;
+}
+
+export interface SpecSyncOptions {
+  force?: boolean;
+  /** Tampilkan dampak per pemakai tanpa menyalin atau membuat komentar. */
+  dryRun?: boolean;
+  /** false = jangan beri komentar otomatis ke pemakai yang terdampak. */
+  notify?: boolean;
+  /** Request mock terbaru per prototype (daemon), untuk mendeteksi operasi yang dipakai. */
+  mockLog?: (id: string) => MockEntry[] | null;
 }
 
 /**
  * Salin ulang spec. `id` boleh prototype pemakai (hanya itu) atau API Spec (semua pemakainya);
  * tanpa id = semua pemakai. Salinan yang diubah di prototype pemakai dilewati (`kept`) kecuali `force`.
+ * Setiap hasil berisi dampak perubahan; pemakai yang memakai endpoint yang berubah (breaking/perlu
+ * dicek) mendapat komentar giliran agent, kecuali `dryRun` atau `notify: false`.
  */
-export async function syncApiSpec(registry: Registry, id?: string, opts: { force?: boolean } = {}): Promise<SpecSyncResult[]> {
+export async function syncApiSpec(registry: Registry, id?: string, opts: SpecSyncOptions = {}): Promise<SpecSyncResult[]> {
   const list = await registry.list();
   let targets: ResolvedPrototype[];
   if (id) {
@@ -569,14 +644,34 @@ export async function syncApiSpec(registry: Registry, id?: string, opts: { force
     targets = list.filter((c) => c.manifest?.apiSpec?.use);
   }
   const out: SpecSyncResult[] = [];
+  const dryRun = opts.dryRun === true;
   for (const c of targets) {
     const m = c.manifest as Manifest;
     const use = m.apiSpec?.use ?? '';
     try {
       const spec = requireSpec(list, use);
-      out.push({ id: c.id, apiSpec: use, ...(await copySpec(spec, c, apiSpecDir(m), opts.force === true)), error: null });
+      const dir = apiSpecDir(m);
+      const r = await copySpec(spec, c, dir, { force: opts.force === true, dryRun, impact: true, mock: opts.mockLog?.(c.id) ?? null });
+      let notice: SpecChangeNotice | null = null;
+      if (!dryRun && opts.notify !== false && r.action === 'updated' && r.impact?.affected.length) {
+        notice = await notifySpecChange(c.path, { id: c.id, dir }, use, r.impact).catch(() => null);
+      }
+      out.push({ id: c.id, apiSpec: use, ...r, notice, dryRun, error: null });
     } catch (err) {
-      out.push({ id: c.id, apiSpec: use, file: null, client: null, action: null, state: null, error: errorMessage(err) });
+      out.push({
+        id: c.id,
+        apiSpec: use,
+        file: null,
+        client: null,
+        action: null,
+        state: null,
+        fromVersion: null,
+        toVersion: null,
+        impact: null,
+        notice: null,
+        dryRun,
+        error: errorMessage(err),
+      });
     }
   }
   return out;

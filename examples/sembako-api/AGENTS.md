@@ -30,7 +30,7 @@ Prototype ini adalah **API Spec** (kontrak API, OpenAPI 3.x) yang dipakai protot
 - Setiap operasi wajib punya `operationId`, `summary`, dan contoh respons (`example`/`examples`): prototype pemakai memakai contoh itu sebagai data.
 - Struktur data didefinisikan sekali di `components.schemas` lalu dirujuk dengan `$ref`; jangan menulis ulang struktur yang sama di beberapa operasi.
 - Jangan mengganti nama atau menghapus endpoint/field yang sudah ada tanpa diminta: prototype pemakai bergantung padanya. Tambahkan yang baru, atau tandai yang lama `deprecated: true`.
-- Periksa spec dengan `prototyper api show sembako-api`, lalu sebarkan ke prototype pemakai: `prototyper api sync sembako-api` (daftar pemakai: `prototyper api list --json`).
+- Naikkan `info.version` setiap kali spec berubah. Periksa spec dengan `prototyper api show sembako-api`, lihat dampaknya pada pemakai dengan `prototyper api sync sembako-api --dry-run` (perubahan breaking dan endpoint yang dipakai tiap prototype), lalu sebarkan: `prototyper api sync sembako-api`. Pemakai yang memakai endpoint yang berubah otomatis mendapat komentar untuk agent-nya (daftar pemakai: `prototyper api list --json`).
 
 ### Komentar dari pengguna
 

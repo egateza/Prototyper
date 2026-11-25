@@ -1,8 +1,10 @@
 import { getGap, gapLabel, resolveGapsOf, setGapStatus, type ApiGap } from './apigaps.js';
-import { matchRoute } from './apimock.js';
-import { apiSpecFile, isApiSpec, prototypeSpec, readSpec, requireSpec, requireValid, type Valid } from './apispec.js';
+import { matchRoute, type ProposalDraft } from './apimock.js';
+import { describeChangeLine, diffSpecs, opKey } from './apidiff.js';
+import { apiSpecFile, isApiSpec, prototypeSpec, readSpec, requireSpec, requireValid, specConsumerStatus, type Valid } from './apispec.js';
 import {
   addComment,
+  commentsPath,
   getComment,
   listComments,
   replyComment,
@@ -11,6 +13,9 @@ import {
   type CommentStatus,
   type Source,
 } from './comments.js';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { AppError } from './errors.js';
 import { defineMessages, getProcessLocale } from './i18n.js';
 import { HTTP_METHODS, isObj, listOperations, schemaRefName, type Obj, type OpenApiOperation } from './openapi.js';
@@ -26,6 +31,10 @@ const t = defineMessages({
     badEndpoint: 'Endpoint harus berbentuk "<METHOD> /path" atau "/path", mis. "GET /produk/{id}/stok"',
     opNotFound: 'Operasi "{op}" tidak ada di spec "{spec}". Lihat daftar: prototyper api show {spec}',
     noProposals: '"{id}" bukan API Spec dan tidak memakai API Spec bersama',
+    copyNotModified: 'Salinan spec di "{id}" ({file}) tidak diubah di prototype ini, jadi tidak ada perubahan untuk diajukan. Status: prototyper api status {id}',
+    draftParse: 'Potongan spec usulan tidak bisa dibaca: {message}',
+    draftShape: 'Potongan spec usulan harus berisi "paths" dengan minimal satu endpoint, mis. paths → /produk/{id}/stok → get → responses → 200 → content → application/json → example',
+    draftTooBig: 'Potongan spec usulan terlalu besar (maks. {max} KB)',
   },
   en: {
     notConsumer: '"{id}" does not use a shared API Spec. Set one up first: prototyper api use {id} <api-spec>',
@@ -35,6 +44,10 @@ const t = defineMessages({
     badEndpoint: 'The endpoint must look like "<METHOD> /path" or "/path", e.g. "GET /products/{id}/stock"',
     opNotFound: 'Operation "{op}" is not in the spec "{spec}". See the list: prototyper api show {spec}',
     noProposals: '"{id}" is not an API Spec and does not use a shared API Spec',
+    copyNotModified: 'The spec copy in "{id}" ({file}) was not changed in that prototype, so there is nothing to propose. Status: prototyper api status {id}',
+    draftParse: 'The proposed spec snippet cannot be read: {message}',
+    draftShape: 'The proposed spec snippet must contain "paths" with at least one endpoint, e.g. paths → /products/{id}/stock → get → responses → 200 → content → application/json → example',
+    draftTooBig: 'The proposed spec snippet is too large (max {max} KB)',
   },
 });
 
@@ -52,6 +65,15 @@ const w = defineMessages({
     resultSteps: 'Langkah: ambil spec terbaru dengan `prototyper api sync {from}`, lalu sesuaikan tampilan{endpoint}. Bila usulan ditolak atau diubah, ikuti hasil di atas. Riwayat: `prototyper comments context {spec} {cid}`.',
     resultEndpoint: ' (endpoint: {endpoint})',
     resultAgain: 'Usulan {cid} ditutup lagi{by}. {outcome}',
+    resultStepsCopy: 'Langkah: salinan `{copy}` di prototype ini diubah langsung, jadi `api sync` biasa tidak menimpanya. Ganti dengan spec terbaru: `prototyper api sync {from} --force`, lalu sesuaikan tampilan. Bila usulan ditolak atau diubah, ikuti hasil di atas. Riwayat: `prototyper comments context {spec} {cid}`.',
+    copyDefault: 'Prototype {from} mengubah salinan spec-nya secara langsung; mohon perubahan ini dimasukkan ke API Spec.',
+    copyHead: 'Perbedaan salinan `{copy}` di {from} dibanding spec ini:',
+    copyNone: '- (tidak ada perbedaan endpoint/field; mungkin hanya contoh, deskripsi, atau `client.js`)',
+    copyMore: '- … dan {n} perbedaan lain',
+    copyInvalid: '- (salinan tidak bisa dibaca sebagai OpenAPI: {error})',
+    copyConflict: 'Catatan: API Spec ini juga berubah sejak terakhir disalin ke {from}, jadi sebagian perbedaan bisa berasal dari spec yang lebih baru (bukan perubahan {from}).',
+    copyFile: 'File salinannya: `{path}` (bandingkan dengan `{file}` di sini).',
+    draftHead: 'Potongan spec usulan (selama usulan ini open, mock {from} menjawab endpoint ini sementara: {endpoints}):',
   },
   en: {
     gapNote: 'Gap recorded by the mock of {from}: {gap} ({count}×, example: {sample}).',
@@ -65,6 +87,15 @@ const w = defineMessages({
     resultSteps: 'Next: get the latest spec with `prototyper api sync {from}`, then adjust the UI{endpoint}. If the proposal was rejected or changed, follow the outcome above. History: `prototyper comments context {spec} {cid}`.',
     resultEndpoint: ' (endpoint: {endpoint})',
     resultAgain: 'Proposal {cid} was closed again{by}. {outcome}',
+    resultStepsCopy: 'Next: the copy `{copy}` in this prototype was edited directly, so a normal `api sync` does not overwrite it. Replace it with the latest spec: `prototyper api sync {from} --force`, then adjust the UI. If the proposal was rejected or changed, follow the outcome above. History: `prototyper comments context {spec} {cid}`.',
+    copyDefault: 'Prototype {from} changed its copy of the spec directly; please bring these changes into the API Spec.',
+    copyHead: 'Differences of the copy `{copy}` in {from} compared to this spec:',
+    copyNone: '- (no endpoint/field differences; perhaps only examples, descriptions, or `client.js`)',
+    copyMore: '- … and {n} more differences',
+    copyInvalid: '- (the copy cannot be read as OpenAPI: {error})',
+    copyConflict: 'Note: this API Spec also changed since it was last copied to {from}, so some differences may come from the newer spec (not from changes in {from}).',
+    copyFile: 'The copy file: `{path}` (compare with `{file}` here).',
+    draftHead: 'Proposed spec snippet (while this proposal is open, the mock of {from} answers these endpoints temporarily: {endpoints}):',
   },
 });
 
@@ -125,6 +156,10 @@ export interface ProposeInput {
   operationId?: unknown;
   /** id celah di prototype peminta. */
   gap?: unknown;
+  /** true = sertakan perubahan yang dibuat langsung di salinan spec peminta (status modified/conflict). */
+  copy?: unknown;
+  /** Potongan OpenAPI (`{ paths, components? }`, objek atau teks YAML/JSON) yang dijawab mock peminta sementara. */
+  draft?: unknown;
 }
 
 export interface ProposeResult {
@@ -140,12 +175,18 @@ export interface ProposeResult {
  * dengan `proposal`. Celah (`gap`) yang diajukan ditandai `proposed`.
  */
 export async function proposeApiChange(registry: Registry, fromId: string, input: ProposeInput, src: Source): Promise<ProposeResult> {
-  const { from, spec } = requireConsumer(await registry.list(), fromId);
+  const list = await registry.list();
+  const { from, spec } = requireConsumer(list, fromId);
   const l = getProcessLocale();
+  const copy = input.copy === true ? await copyDifferences(list, from, spec) : null;
+  const draft = parseDraft(input.draft);
+  const draftOps = draft ? draftOperations(draft) : [];
   const gap = typeof input.gap === 'string' && input.gap.trim() ? await getGap(from.path, input.gap.trim(), from.id) : null;
   const given = parseEndpoint(input.endpoint);
-  let method = given?.method ?? (gap ? gap.method : undefined);
-  let p = given?.path ?? gap?.path;
+  // Endpoint: yang diberikan → celah → satu-satunya operasi di potongan spec → perbedaan salinan.
+  const single = draftOps.length === 1 ? draftOps[0] : undefined;
+  let method = given?.method ?? (gap ? gap.method : (single?.method ?? copy?.endpoint?.method));
+  let p = given?.path ?? gap?.path ?? single?.path ?? copy?.endpoint?.path;
 
   const doc = (await readSpec(spec.path, apiSpecFile(spec.manifest))).doc;
   let operationId: string | undefined;
@@ -166,11 +207,20 @@ export async function proposeApiChange(registry: Registry, fromId: string, input
   }
 
   let text = typeof input.text === 'string' ? input.text.trim() : '';
-  if (!text && !gap) throw new AppError('BAD_REQUEST', t('textRequired'));
+  if (!text && !gap && !copy && !draft) throw new AppError('BAD_REQUEST', t('textRequired'));
   if (gap) {
     const label = gapLabel(gap);
     if (!text) text = w.in(l, 'gapDefault', { from: from.id, gap: label });
     text += `\n\n${w.in(l, 'gapNote', { from: from.id, gap: label, count: gap.count, sample: gap.sample })}`;
+  }
+  if (copy) {
+    if (!text) text = w.in(l, 'copyDefault', { from: from.id });
+    text += `\n\n${copy.text}`;
+  }
+  if (draft) {
+    const endpoints = draftOps.map((o) => `${o.method} ${o.path}`).join(', ');
+    if (!text) text = w.in(l, 'gapDefault', { from: from.id, gap: endpoints });
+    text += `\n\n${w.in(l, 'draftHead', { from: from.id, endpoints })}\n\n\`\`\`yaml\n${stringifyYaml(draft).trimEnd()}\n\`\`\``;
   }
 
   const proposal: CommentProposal = {
@@ -179,6 +229,8 @@ export async function proposeApiChange(registry: Registry, fromId: string, input
     ...(p ? { path: p } : {}),
     ...(operationId ? { operationId } : {}),
     ...(gap ? { gap: gap.id } : {}),
+    ...(copy ? { copy: copy.file } : {}),
+    ...(draft ? { draft } : {}),
   };
   // Operasi yang sudah ada: komentar menempel ke barisnya di halaman docs (`<details id="op-…">`).
   const anchor = operationId && /^[A-Za-z_][\w-]*$/.test(operationId) ? { selector: `#op-${operationId}`, text: proposalEndpoint(proposal) } : undefined;
@@ -191,6 +243,110 @@ export async function proposeApiChange(registry: Registry, fromId: string, input
   );
   const marked = gap ? await setGapStatus(from.path, gap.id, from.id, 'proposed', { spec: spec.id, comment: comment.id }) : null;
   return { id: from.id, apiSpec: spec.id, comment, gap: marked };
+}
+
+// ---------- Potongan spec usulan (mock sementara) ----------
+
+export const DRAFT_MAX_BYTES = 64 * 1024;
+const DRAFT_KEEP = ['paths', 'components'] as const;
+
+/**
+ * Baca potongan OpenAPI usulan: objek, atau teks YAML/JSON. Hanya `paths` (wajib, minimal satu
+ * operasi) dan `components` yang disimpan; dokumen OpenAPI lengkap juga diterima. null bila kosong.
+ */
+export function parseDraft(v: unknown): Obj | null {
+  if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) return null;
+  let raw: unknown = v;
+  if (typeof v === 'string') {
+    if (Buffer.byteLength(v, 'utf8') > DRAFT_MAX_BYTES) throw new AppError('BAD_REQUEST', t('draftTooBig', { max: DRAFT_MAX_BYTES / 1024 }));
+    try {
+      raw = parseYaml(v.replace(/^\uFEFF/, ''));
+    } catch (err) {
+      throw new AppError('BAD_REQUEST', t('draftParse', { message: (err instanceof Error ? err.message : String(err)).split('\n')[0] ?? '' }));
+    }
+  }
+  if (!isObj(raw)) throw new AppError('BAD_REQUEST', t('draftShape'));
+  const draft: Obj = {};
+  for (const k of DRAFT_KEEP) if (isObj(raw[k])) draft[k] = raw[k];
+  if (!draftOperations(draft).length) throw new AppError('BAD_REQUEST', t('draftShape'));
+  if (Buffer.byteLength(JSON.stringify(draft), 'utf8') > DRAFT_MAX_BYTES) throw new AppError('BAD_REQUEST', t('draftTooBig', { max: DRAFT_MAX_BYTES / 1024 }));
+  return draft;
+}
+
+/** Operasi (method + path) di potongan spec. */
+export function draftOperations(draft: Obj): Array<{ method: string; path: string }> {
+  const out: Array<{ method: string; path: string }> = [];
+  for (const [p, item] of Object.entries(isObj(draft.paths) ? draft.paths : {})) {
+    if (!p.startsWith('/') || !isObj(item)) continue;
+    for (const m of HTTP_METHODS) if (isObj(item[m])) out.push({ method: m.toUpperCase(), path: p });
+  }
+  return out;
+}
+
+const draftCache = new Map<string, { mtimeMs: number; drafts: ProposalDraft[] }>();
+
+/**
+ * Potongan spec dari usulan prototype `fromId` yang masih open di API Spec-nya (urut lama → baru),
+ * untuk mock peminta. Dibaca ulang hanya bila comments.json API Spec berubah. Bukan pemakai = [].
+ */
+export async function proposalDrafts(registry: Registry, fromId: string): Promise<ProposalDraft[]> {
+  const from = await registry.get(fromId);
+  const use = from?.manifest?.apiSpec?.use;
+  if (!use) return [];
+  const spec = await registry.get(use);
+  if (!spec?.manifest || !isApiSpec(spec.manifest)) return [];
+  const file = commentsPath(spec.path);
+  let mtimeMs: number;
+  try {
+    mtimeMs = (await fs.stat(file)).mtimeMs;
+  } catch {
+    return [];
+  }
+  const key = `${path.resolve(file).toLowerCase()}|${fromId}`;
+  const hit = draftCache.get(key);
+  if (hit?.mtimeMs === mtimeMs) return hit.drafts;
+  const drafts = (await listComments(spec.path, { status: 'open' }))
+    .filter((c) => c.proposal?.from === fromId && c.proposal.draft)
+    .map((c) => ({ comment: c.id, draft: c.proposal?.draft as Obj }));
+  draftCache.set(key, { mtimeMs, drafts });
+  return drafts;
+}
+
+/** Batas baris perbedaan salinan di teks usulan. */
+export const COPY_PROPOSAL_LIMIT = 30;
+
+/**
+ * Perbedaan salinan spec yang diubah di prototype peminta dibanding spec di API Spec (diff tahap D,
+ * dari spec ke salinan = apa yang "diinginkan" peminta). Melempar bila salinannya tidak diubah.
+ */
+async function copyDifferences(
+  list: Awaited<ReturnType<Registry['list']>>,
+  from: Valid,
+  spec: Valid,
+): Promise<{ file: string; text: string; endpoint: { method: string; path: string } | null }> {
+  const st = await specConsumerStatus(list, from);
+  const file = st.file ?? '';
+  if (!st.file || !st.changedHere) throw new AppError('BAD_REQUEST', t('copyNotModified', { id: from.id, file: file || `${st.dir}/` }));
+  const l = getProcessLocale();
+  const specFile = apiSpecFile(spec.manifest);
+  const [mine, theirs] = await Promise.all([readSpec(from.path, st.file), readSpec(spec.path, specFile)]);
+  const lines = [w.in(l, 'copyHead', { copy: file, from: from.id })];
+  let endpoint: { method: string; path: string } | null = null;
+  if (!mine.doc) lines.push(w.in(l, 'copyInvalid', { error: mine.error ?? '' }));
+  else if (theirs.doc) {
+    const d = diffSpecs(theirs.doc, mine.doc);
+    if (!d.changes.length) lines.push(w.in(l, 'copyNone'));
+    for (const c of d.changes.slice(0, COPY_PROPOSAL_LIMIT)) lines.push(`- ${describeChangeLine(c, l)}`);
+    const rest = d.changes.length - COPY_PROPOSAL_LIMIT + (d.truncated ? 1 : 0);
+    if (rest > 0) lines.push(w.in(l, 'copyMore', { n: rest }));
+    // Semua perbedaan di satu endpoint: usulan menempel ke endpoint itu.
+    const keys = new Set(d.changes.map((c) => opKey(c.method, c.path)));
+    const first = d.changes[0];
+    if (keys.size === 1 && first) endpoint = { method: first.method, path: first.path };
+  }
+  if (st.state === 'conflict') lines.push('', w.in(l, 'copyConflict', { from: from.id }));
+  lines.push('', w.in(l, 'copyFile', { path: path.join(from.path, ...file.split('/')), file: specFile }));
+  return { file, text: lines.join('\n'), endpoint };
 }
 
 export interface ProposalList {
@@ -263,7 +419,9 @@ export async function notifyProposalResolved(registry: Registry, specId: string,
     w.in(l, 'resultRequest', { text: oneLine(c.text, 500) }),
     outcome,
     '',
-    w.in(l, 'resultSteps', { from: from.id, spec: specId, cid: c.id, endpoint: endpoint ? w.in(l, 'resultEndpoint', { endpoint }) : '' }),
+    c.proposal.copy
+      ? w.in(l, 'resultStepsCopy', { from: from.id, spec: specId, cid: c.id, copy: c.proposal.copy })
+      : w.in(l, 'resultSteps', { from: from.id, spec: specId, cid: c.id, endpoint: endpoint ? w.in(l, 'resultEndpoint', { endpoint }) : '' }),
   ].join('\n');
   const notice = await addComment(from.path, { text, page: '/', proposalResult: { spec: specId, comment: c.id } }, src);
   return { prototype: from.id, comment: notice.id, gaps };
@@ -330,8 +488,9 @@ export async function specContext(registry: Registry, id: string, c: Comment): P
   const ops = listOperations(doc);
 
   const picked: OpenApiOperation[] = [];
+  // findOperation membaca ulang daftar operasi (objek lain), jadi dibandingkan menurut method + path.
   const add = (o: OpenApiOperation | null | undefined) => {
-    if (o && !picked.includes(o)) picked.push(o);
+    if (o && !picked.some((x) => x.method === o.method && x.path === o.path)) picked.push(o);
   };
   const missing: SpecContext['missing'] = [];
   const explicit: CommentProposal[] = [];
@@ -347,6 +506,20 @@ export async function specContext(registry: Registry, id: string, c: Comment): P
     const op = byId ?? (pr.path ? findOperation(doc, pr.method, pr.path) : null);
     if (op) add(op);
     else if (pr.path) missing.push({ method: pr.method ?? null, path: pr.path });
+  }
+  // Komentar perubahan spec (apiimpact.ts): endpoint terdampak; yang sudah dihapus masuk `missing`.
+  for (const ep of c.specChange?.operations ?? []) {
+    const e = (() => {
+      try {
+        return parseEndpoint(ep);
+      } catch {
+        return null;
+      }
+    })();
+    if (!e) continue;
+    const op = findOperation(doc, e.method, e.path);
+    if (op) add(op);
+    else missing.push({ method: e.method ?? null, path: e.path });
   }
 
   const texts = [c.text, ...c.replies.map((r) => r.text), c.anchor?.selector, c.anchor?.text, c.anchor?.quote, c.anchor?.html].filter(Boolean).join('\n');

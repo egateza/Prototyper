@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type { Command } from 'commander';
 import { describeAgentFiles } from '../core/agentfiles.js';
 import {
@@ -14,8 +15,11 @@ import {
   useApiSpec,
   type SpecCopyAction,
   type SpecCopyState,
+  type SpecSyncResult,
 } from '../core/apispec.js';
 import type { MockEntry } from '../core/apimock.js';
+import { describeChange, severityLabel } from '../core/apidiff.js';
+import type { ConsumerImpact } from '../core/apiimpact.js';
 import { clearGaps, gapLabel, listGaps, setGapStatus, type ApiGap, type GapStatus } from '../core/apigaps.js';
 import { listProposals, proposalEndpoint, proposeApiChange } from '../core/apiproposals.js';
 import { AGENT_SOURCE, type Comment, type Source } from '../core/comments.js';
@@ -60,7 +64,27 @@ const t = defineMessages({
     copyKept: 'dilewati: salinan diubah di prototype ini',
     changedHere: 'diubah di sini',
     optForce: 'timpa juga salinan yang diubah di prototype pemakai',
-    keptHint: '  Salinan "{id}" diubah di prototype ini, jadi tidak ditimpa. Ajukan perubahannya: prototyper api propose {id} "…", lalu timpa: prototyper api sync {id} --force',
+    optDryRun: 'tampilkan dampak perubahan per pemakai tanpa menyalin apa pun',
+    optNoNotify: 'jangan beri komentar otomatis ke pemakai yang terdampak',
+    dryRunHead: 'Pratinjau (tidak ada yang disalin):',
+    willCreate: 'akan disalin',
+    willUpdate: 'akan diperbarui',
+    impactCounts: '    perubahan: {breaking} breaking · {warning} perlu dicek · {safe} aman{truncated}',
+    impactTruncated: ' (dipotong)',
+    impactNone: '    tidak ada perubahan endpoint/field (mis. hanya deskripsi atau contoh)',
+    impactUsed: '    ⚠ dipakai di prototype ini: {endpoint}{where}',
+    impactNotUsed: '    · endpoint yang berubah tidak terdeteksi dipakai di kode/mock prototype ini',
+    impactUsedNone: '    · tidak terdampak: endpoint yang berubah tidak dipakai',
+    impactMore: '      … {n} perubahan lain',
+    impactMoreOps: '    … {n} endpoint terdampak lain (--json untuk semuanya)',
+    noticeCreated: '    ✉ komentar {comment} untuk agent "{id}" (sesuaikan endpoint terdampak)',
+    noticeReplied: '    ✉ ditambahkan ke komentar {comment} di "{id}"',
+    dryRunNotice: '    ✉ saat disinkron, "{id}" mendapat komentar untuk agent',
+    versionLine: 'versi salinan: {version}{latest}',
+    versionLatest: ' (API Spec: {version})',
+    noVersion: '(tanpa info.version)',
+    keptHint: '  Salinan "{id}" diubah di prototype ini, jadi tidak ditimpa. Ajukan perubahannya: prototyper api propose {id} --copy, lalu timpa: prototyper api sync {id} --force',
+    optCopy: 'sertakan perubahan yang dibuat langsung di salinan spec prototype ini (status modified/conflict)',
     agentInstructions: '  Petunjuk agent: {line}',
     apiDesc: 'API Spec: kontrak API (OpenAPI) yang dipakai bersama beberapa prototype',
     apiHelp: [
@@ -163,6 +187,8 @@ const t = defineMessages({
     optEndpoint: 'endpoint yang diminta, mis. "GET /produk/{id}/stok"',
     optOperation: 'operationId yang sudah ada di spec dan ingin diubah',
     optGap: 'ajukan celah dari mock (lihat: prototyper api gaps <id>)',
+    optDraft: 'file potongan OpenAPI (paths + components, YAML/JSON; "-" = stdin) berisi bentuk endpoint & contoh data; selama usulan open, mock prototype ini menjawabnya sementara',
+    fromProposal: 'usulan {comment} (sementara)',
     optAuthor: 'nama penulis',
     optProposeRole: 'agent | user (default agent)',
     proposed: '✓ Usulan {comment} dikirim ke API Spec "{spec}"{endpoint}.',
@@ -192,7 +218,27 @@ const t = defineMessages({
     copyKept: 'skipped: the copy was changed in this prototype',
     changedHere: 'changed here',
     optForce: 'also overwrite copies changed in the prototype using it',
-    keptHint: '  The copy in "{id}" was changed in that prototype, so it was not overwritten. Propose the change: prototyper api propose {id} "…", then overwrite: prototyper api sync {id} --force',
+    optDryRun: 'show the impact on each prototype using it without copying anything',
+    optNoNotify: 'do not add automatic comments to affected prototypes',
+    dryRunHead: 'Preview (nothing is copied):',
+    willCreate: 'would be copied',
+    willUpdate: 'would be updated',
+    impactCounts: '    changes: {breaking} breaking · {warning} to check · {safe} safe{truncated}',
+    impactTruncated: ' (truncated)',
+    impactNone: '    no endpoint/field changes (e.g. only descriptions or examples)',
+    impactUsed: '    ⚠ used in this prototype: {endpoint}{where}',
+    impactNotUsed: '    · the changed endpoints were not found in the code/mock of this prototype',
+    impactUsedNone: '    · not affected: the changed endpoints are not used',
+    impactMore: '      … {n} more changes',
+    impactMoreOps: '    … {n} more affected endpoints (--json for all)',
+    noticeCreated: '    ✉ comment {comment} for the agent of "{id}" (adapt the affected endpoints)',
+    noticeReplied: '    ✉ added to comment {comment} in "{id}"',
+    dryRunNotice: '    ✉ when synced, "{id}" gets a comment for the agent',
+    versionLine: 'copy version: {version}{latest}',
+    versionLatest: ' (API Spec: {version})',
+    noVersion: '(no info.version)',
+    keptHint: '  The copy in "{id}" was changed in that prototype, so it was not overwritten. Propose the change: prototyper api propose {id} --copy, then overwrite: prototyper api sync {id} --force',
+    optCopy: 'include the changes made directly to this prototype\'s spec copy (status modified/conflict)',
     agentInstructions: '  Agent instructions: {line}',
     apiDesc: 'API Specs: API contracts (OpenAPI) shared by several prototypes',
     apiHelp: [
@@ -295,6 +341,8 @@ const t = defineMessages({
     optEndpoint: 'the endpoint needed, e.g. "GET /products/{id}/stock"',
     optOperation: 'an operationId already in the spec that should change',
     optGap: 'propose a gap from the mock (see: prototyper api gaps <id>)',
+    optDraft: 'OpenAPI snippet file (paths + components, YAML/JSON; "-" = stdin) with the endpoint shape & example data; while the proposal is open, this prototype\'s mock answers it temporarily',
+    fromProposal: 'proposal {comment} (temporary)',
     optAuthor: 'author name',
     optProposeRole: 'agent | user (default agent)',
     proposed: '✓ Proposal {comment} sent to API Spec "{spec}"{endpoint}.',
@@ -316,6 +364,30 @@ const t = defineMessages({
 const copyLabel = (a: SpecCopyAction | null): string =>
   a === 'created' ? t('copyCreated') : a === 'updated' ? t('copyUpdated') : a === 'unchanged' ? t('copyUnchanged') : a === 'kept' ? t('copyKept') : t('sourceMissing');
 
+const versions = (r: { fromVersion: string | null; toVersion: string | null }) =>
+  (r.fromVersion || r.toVersion) && r.fromVersion !== r.toVersion ? ` (${r.fromVersion ?? '?'} → ${r.toVersion ?? '?'})` : '';
+
+/** Ringkasan dampak satu pemakai (api sync). */
+function impactLines(r: SpecSyncResult, impact: ConsumerImpact): string[] {
+  const out: string[] = [];
+  const { breaking, warning, safe } = impact.counts;
+  if (!breaking && !warning && !safe) return [t('impactNone')];
+  out.push(t('impactCounts', { breaking, warning, safe, truncated: impact.truncated ? t('impactTruncated') : '' }));
+  const used = impact.operations.filter((o) => o.used && o.severity !== 'safe');
+  for (const o of used.slice(0, 8)) {
+    const ref = o.used?.refs[0];
+    out.push(t('impactUsed', { endpoint: o.endpoint, where: ref ? ` (${ref.file}:${ref.line})` : o.used?.via.includes('mock') ? ' (mock)' : '' }));
+    const shown = o.changes.filter((c) => c.severity !== 'safe');
+    for (const c of shown.slice(0, 5)) out.push(`      ${severityLabel(c.severity)}: ${describeChange(c)}`);
+    if (shown.length > 5) out.push(t('impactMore', { n: shown.length - 5 }));
+  }
+  if (used.length > 8) out.push(t('impactMoreOps', { n: used.length - 8 }));
+  if (!used.length && (breaking || warning)) out.push(t(impact.usedOperations ? 'impactUsedNone' : 'impactNotUsed'));
+  if (r.notice) out.push(t(r.notice.replied ? 'noticeReplied' : 'noticeCreated', { comment: r.notice.comment, id: r.id }));
+  else if (r.dryRun && used.length && r.action === 'updated') out.push(t('dryRunNotice', { id: r.id }));
+  return out;
+}
+
 const stateLabel = (s: SpecCopyState | null): string =>
   s === 'ok' ? t('stateOk') : s === 'outdated' ? t('stateOutdated') : s === 'missing' ? t('stateMissing')
     : s === 'modified' ? t('stateModified') : s === 'conflict' ? t('stateConflict')
@@ -330,6 +402,31 @@ function formatProposal(c: Comment, showFrom: boolean): string {
   if (last) lines.push(`       ↳ ${last.author}: ${last.text.replace(/\s+/g, ' ').slice(0, 160)}`);
   if (c.status === 'resolved' && c.resolution) lines.push(`       ✓ ${c.resolution.replace(/\s+/g, ' ').slice(0, 160)}`);
   return lines.join('\n');
+}
+
+/**
+ * Request mock terbaru semua pemakai API Spec dari daemon (bila berjalan), untuk mendeteksi endpoint
+ * yang dipakai saat `api sync`. Tanpa daemon: kosong (hanya pencarian di kode).
+ */
+async function mockLogs(ctx: Ctx): Promise<Map<string, MockEntry[]>> {
+  const out = new Map<string, MockEntry[]>();
+  if (!(await ctx.client.health().catch(() => false))) return out;
+  for (const p of await ctx.registry.list()) {
+    if (!p.manifest?.apiSpec?.use) continue;
+    try {
+      const v = await ctx.client.request<MockView>('GET', `/api/prototypes/${encodeURIComponent(p.id)}/mock?tail=300`);
+      out.set(p.id, v.requests);
+    } catch {
+      /* prototype tanpa mock / daemon versi lama */
+    }
+  }
+  return out;
+}
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /** Perintah `prototyper api …`: API Spec yang dipakai bersama beberapa prototype. */
@@ -417,18 +514,30 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
     .command('sync [id]')
     .description(t('syncDesc'))
     .option('--force', t('optForce'))
+    .option('--dry-run', t('optDryRun'))
+    .option('--no-notify', t('optNoNotify'))
     .action(
       act(async (ctx, [id], cmd) => {
-        const results = await syncApiSpec(ctx.registry, id, { force: cmd.opts<{ force?: boolean }>().force === true });
+        const o = cmd.opts<{ force?: boolean; dryRun?: boolean; notify?: boolean }>();
+        const mock = await mockLogs(ctx);
+        const results = await syncApiSpec(ctx.registry, id, {
+          force: o.force === true,
+          dryRun: o.dryRun === true,
+          notify: o.notify !== false,
+          mockLog: (pid) => mock.get(pid) ?? null,
+        });
         if (ctx.json) return printJson(results);
         if (!results.length) console.log(t('noConsumers'));
+        else if (o.dryRun) console.log(t('dryRunHead'));
         for (const r of results) {
           if (r.error) {
             console.log(`✗ ${r.id}: ${r.error}`);
             continue;
           }
           const changed = r.action === 'created' || r.action === 'updated';
-          console.log(`${changed ? '✓' : r.action === 'kept' ? '!' : '·'} ${r.id} ← ${r.apiSpec}: ${r.file}${r.client ? ` + ${r.client}` : ''} ${copyLabel(r.action)}`);
+          const label = r.dryRun && changed ? t(r.action === 'created' ? 'willCreate' : 'willUpdate') : copyLabel(r.action);
+          console.log(`${changed ? (r.dryRun ? '→' : '✓') : r.action === 'kept' ? '!' : '·'} ${r.id} ← ${r.apiSpec}: ${r.file}${r.client ? ` + ${r.client}` : ''} ${label}${versions(r)}`);
+          if (r.impact) for (const line of impactLines(r, r.impact)) console.log(line);
           if (r.action === 'kept') console.log(t('keptHint', { id: r.id }));
         }
         if (results.some((r) => r.error)) process.exitCode = 1;
@@ -462,6 +571,10 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
           return;
         }
         console.log(t('usesStatus', { id: c.id, spec: c.use, file: c.file ?? `${c.dir}/`, state: stateLabel(c.state) }));
+        if (c.found) {
+          const latest = c.latestVersion && c.latestVersion !== c.version ? t('versionLatest', { version: c.latestVersion }) : '';
+          console.log(`  ${t('versionLine', { version: c.version ?? t('noVersion'), latest })}`);
+        }
       }),
     );
 
@@ -553,7 +666,7 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
           const d = new Date(e.ts);
           const ts = Number.isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 8);
           const note =
-            e.match === 'no-route' ? t('noRoute') : e.match === 'no-method' ? t('noMethod') : e.match === 'no-spec' ? t('noSpecFile') : [e.operationId, e.example && e.example !== 'example' ? `example=${e.example}` : null].filter(Boolean).join(' ');
+            e.match === 'no-route' ? t('noRoute') : e.match === 'no-method' ? t('noMethod') : e.match === 'no-spec' ? t('noSpecFile') : [e.operationId, e.example && e.example !== 'example' ? `example=${e.example}` : null, e.proposal ? t('fromProposal', { comment: e.proposal }) : null].filter(Boolean).join(' ');
           console.log(`${ts} ${e.method.padEnd(6)} ${String(e.status).padEnd(3)} ${e.url}${note ? `  ${e.match === 'ok' ? '' : '⚠ '}${note}` : ''}${e.warning ? `  ⚠ ${e.warning}` : ''}`);
         }
       }),
@@ -612,16 +725,19 @@ export function registerApiSpecCommands(program: Command, act: Act): void {
     .option('-e, --endpoint <endpoint>', t('optEndpoint'))
     .option('--operation <operationId>', t('optOperation'))
     .option('-g, --gap <gap>', t('optGap'))
+    .option('--copy', t('optCopy'))
+    .option('--spec <file>', t('optDraft'))
     .option('--author <name>', t('optAuthor'))
     .option('--role <role>', t('optProposeRole'))
     .action(
       act(async (ctx, [id, text], cmd) => {
-        const o = cmd.opts<{ file?: string; endpoint?: string; operation?: string; gap?: string; author?: string; role?: string }>();
+        const o = cmd.opts<{ file?: string; endpoint?: string; operation?: string; gap?: string; copy?: boolean; spec?: string; author?: string; role?: string }>();
         if (o.role !== undefined && o.role !== 'user' && o.role !== 'agent') throw new AppError('BAD_REQUEST', t('roleMustBe'));
         const src: Source = o.role === 'user' ? { author: o.author ?? 'user', role: 'user' } : { ...AGENT_SOURCE, ...(o.author ? { author: o.author } : {}) };
-        // Dengan --gap, teks boleh kosong (dibuat dari celahnya).
-        const body = text !== undefined || o.file !== undefined || !o.gap ? await resolveTextInput(text, o.file, t('whatProposal')) : '';
-        const r = await proposeApiChange(ctx.registry, id ?? '', { text: body, endpoint: o.endpoint, operationId: o.operation, gap: o.gap }, src);
+        // Dengan --gap / --copy / --spec, teks boleh kosong (dibuat dari celah / perbedaan salinan / potongan spec).
+        const draft = o.spec === undefined ? undefined : o.spec === '-' ? await readStdin() : await readFile(o.spec, 'utf8');
+        const body = text !== undefined || o.file !== undefined || (!o.gap && !o.copy && draft === undefined) ? await resolveTextInput(text, o.file, t('whatProposal')) : '';
+        const r = await proposeApiChange(ctx.registry, id ?? '', { text: body, endpoint: o.endpoint, operationId: o.operation, gap: o.gap, copy: o.copy === true, draft }, src);
         if (ctx.json) return printJson(r);
         const ep = r.comment.proposal ? proposalEndpoint(r.comment.proposal) : '';
         console.log(t('proposed', { comment: r.comment.id, spec: r.apiSpec, endpoint: ep ? ` (${ep})` : '' }));

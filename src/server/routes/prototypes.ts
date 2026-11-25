@@ -417,8 +417,15 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
 
   // Salin ulang: id pemakai = prototype itu; id API Spec = semua pemakainya.
   // { "force": true } = timpa juga salinan yang diubah di prototype pemakai (lihat copybase.ts).
-  app.post<IdParams & { Body: { force?: unknown } | null }>('/prototypes/:id/api-spec/sync', async (req) => ({
-    results: await syncApiSpec(registry, req.params.id, { force: req.body?.force === true }),
+  // { "dryRun": true } = hanya tampilkan dampak per pemakai; { "notify": false } = tanpa komentar otomatis.
+  // Log mock daemon ikut dipakai untuk mendeteksi endpoint yang dipakai pemakai (apiimpact.ts).
+  app.post<IdParams & { Body: { force?: unknown; dryRun?: unknown; notify?: unknown } | null }>('/prototypes/:id/api-spec/sync', async (req) => ({
+    results: await syncApiSpec(registry, req.params.id, {
+      force: req.body?.force === true,
+      dryRun: req.body?.dryRun === true,
+      notify: req.body?.notify !== false,
+      mockLog: (id) => runtime.mockLog(id).tail(300),
+    }),
   }));
 
   // Perbarui halaman docs API Spec (docs.js, docs.css) ke template versi ini: { "create"?: true }.
@@ -455,12 +462,14 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
     return { id: p.id, cleared: await clearGaps(p.path) };
   });
 
-  // Ajukan kebutuhan prototype pemakai ke API Spec-nya: { text, endpoint?, operationId?, gap? } → komentar di API Spec.
-  app.post<IdParams & { Body: { text?: unknown; endpoint?: unknown; operationId?: unknown; gap?: unknown } | null }>(
+  // Ajukan kebutuhan prototype pemakai ke API Spec-nya: { text, endpoint?, operationId?, gap?, copy? } → komentar di API Spec.
+  // copy: true = sertakan perbedaan salinan spec yang diubah langsung di prototype itu.
+  // spec: potongan OpenAPI ({ paths, components? } atau teks YAML/JSON) yang dijawab mock peminta selama usulan open.
+  app.post<IdParams & { Body: { text?: unknown; endpoint?: unknown; operationId?: unknown; gap?: unknown; copy?: unknown; spec?: unknown } | null }>(
     '/prototypes/:id/api-spec/propose',
     async (req, reply) => {
       const b = req.body ?? {};
-      const r = await proposeApiChange(registry, req.params.id, { text: b.text, endpoint: b.endpoint, operationId: b.operationId, gap: b.gap }, requestSource(req));
+      const r = await proposeApiChange(registry, req.params.id, { text: b.text, endpoint: b.endpoint, operationId: b.operationId, gap: b.gap, copy: b.copy === true, draft: b.spec }, requestSource(req));
       reply.code(201);
       return r;
     },
