@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseDocument } from 'yaml';
 import { describeChange, describeChangeLine, diffSpecs, opKey, type SpecChange } from '../src/core/apidiff.js';
 import { buildImpact, scanUsage } from '../src/core/apiimpact.js';
-import { draftOperations, notifyProposalResolved, parseDraft, proposeApiChange, specContext } from '../src/core/apiproposals.js';
+import { draftOperations, notifyProposalResolved, parseDraft, proposalRequestLine, proposeApiChange, specContext } from '../src/core/apiproposals.js';
 import { mergeDrafts } from '../src/core/apimock.js';
 import { listApiSpecs, parseSpecText, syncApiSpec } from '../src/core/apispec.js';
 import { AGENT_SOURCE, listComments, resolveComment } from '../src/core/comments.js';
@@ -386,6 +386,13 @@ describe('mock sementara dari usulan', () => {
     '    StokGudang: { type: object, properties: { gudang: { type: string }, jumlah: { type: integer } } }',
   ].join('\n');
 
+  it('proposalRequestLine: blok kode & judulnya dibuang, sisanya satu baris', () => {
+    const text = 'Halaman kasir perlu stok\nper gudang\n\nPotongan spec usulan (mock kasir menjawab: GET /x):\n\n```yaml\npaths:\n  /x: {}\n```';
+    expect(proposalRequestLine(text)).toBe('Halaman kasir perlu stok per gudang');
+    expect(proposalRequestLine('Butuh field `stok`: ```a``` lalu selesai')).toBe('Butuh field `stok`: lalu selesai');
+    expect(proposalRequestLine('a'.repeat(20), 10)).toBe(`${'a'.repeat(9)}…`);
+  });
+
   it('parseDraft: YAML/objek, hanya paths + components, wajib ada operasi', () => {
     const d = parseDraft(`openapi: 3.1.0\ninfo: { title: X }\n${DRAFT}`)!;
     expect(Object.keys(d).sort()).toEqual(['components', 'paths']);
@@ -446,6 +453,13 @@ describe('mock sementara dari usulan', () => {
         const done = await post(`/api/prototypes/draft-api/comments/${c.id}/resolve`, { note: 'ditolak dulu' });
         expect(done.statusCode).toBe(200);
         expect((await fetch(`${base}/produk/p-001/stok`)).status).toBe(404);
+
+        // Komentar hasil di peminta mengutip permintaannya tanpa potongan spec yang diratakan.
+        const notice = (await app.inject({ method: 'GET', url: '/api/prototypes/draft-kasir/comments' })).json()
+          .comments.find((x: { proposalResult?: unknown }) => x.proposalResult);
+        expect(notice.text).toContain('Stok per gudang');
+        expect(notice.text).not.toContain('```');
+        expect(notice.text).not.toContain('paths:');
       } finally {
         await post('/api/prototypes/draft-kasir/stop');
       }

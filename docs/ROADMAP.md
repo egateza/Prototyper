@@ -43,8 +43,8 @@
 - [x] Stop run agent dari Web UI tidak meninggalkan proses `claude`/`node.exe` (diuji 23 Nov 2026 dengan Claude Code: `claude.exe` + `conhost.exe` mati, status `stopped`)
 - [x] Akses dari HP lewat LAN dan pairing (izin Windows Firewall untuk port 4000 dan 4100–4199). Diuji 23 Nov 2026 dari Android; jaringan laptop berprofil Public, aturan `prototyper.exe` dibuat Windows hanya untuk Public. Dari HP juga diuji: komentar, Kerjakan + Batalkan agent, start/stop prototype, dan operasi khusus komputer ditolak
 - [ ] Preset Gemini CLI / Copilot CLI dengan agent aslinya → tandai `tested` di `PRESETS`
-- [ ] API Spec tahap D di Web UI: dialog pratinjau dampak saat **Sebarkan**/**Sinkronkan**, toast komentar yang dibuat, chip ⇄ pada komentar `specChange`, dan versi `vA → vB` di baris API Spec pemakai (sudah diuji lewat tes route & CLI, belum di browser)
-- [ ] Mock sementara dari usulan di Web UI: kolom **Potongan spec + contoh data** di dialog Ajukan, tanda "mock sementara" di daftar usulan, dan "usulan cN (sementara)" di log Mock API (sudah diuji lewat tes & CLI, belum di browser)
+- [x] API Spec tahap D di Web UI: dialog pratinjau dampak saat **Sebarkan**/**Sinkronkan**, toast komentar yang dibuat, chip ⇄ pada komentar `specChange`, dan versi `vA → vB` di baris API Spec pemakai (diuji 30 Nov 2026 di Brave headless lewat CDP)
+- [x] Mock sementara dari usulan di Web UI: kolom **Potongan spec + contoh data** di dialog Ajukan, tanda "mock sementara" di daftar usulan, "usulan cN (sementara)" di log Mock API, lalu usulan ditutup → komentar hasil di peminta dan mock kembali 404 (diuji 30 Nov 2026; ditemukan & diperbaiki: potongan spec ikut diratakan di "Permintaan" komentar hasil, dan header panel komentar melebarkan kolom kanan bila ada ≥ 2 komentar)
 - [ ] Agent sungguhan mengerjakan komentar `specChange` di prototype pemakai (menyesuaikan kode setelah field dihapus/tipe berubah)
 
 ## Rencana

@@ -112,6 +112,18 @@ const oneLine = (s: string, max: number) => {
   return x.length > max ? `${x.slice(0, max - 1)}…` : x;
 };
 
+/**
+ * Teks usulan untuk dikutip satu baris: blok kode (mis. potongan spec) beserta judulnya
+ * ("…:" tepat di atasnya) dibuang, karena bila diratakan menjadi kode inline panjang yang
+ * tidak terbaca. Isi lengkapnya tetap ada di komentar usulan.
+ */
+export function proposalRequestLine(text: string, max = 500): string {
+  const x = text
+    .replace(/(?:^|\n)[^\n]*:[ \t]*\n+```[\s\S]*?(?:\n```|$)/g, '')
+    .replace(/```[\s\S]*?(?:```|$)/g, '');
+  return oneLine(x, max);
+}
+
 /** "GET /produk/{id}" → { method, path }; "/produk" → { path }. */
 export function parseEndpoint(v: unknown): { method?: string; path: string } | null {
   if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) return null;
@@ -416,7 +428,7 @@ export async function notifyProposalResolved(registry: Registry, specId: string,
   const endpoint = proposalEndpoint(c.proposal);
   const text = [
     w.in(l, 'resultTitle', { cid: c.id, spec: specId, by }),
-    w.in(l, 'resultRequest', { text: oneLine(c.text, 500) }),
+    w.in(l, 'resultRequest', { text: proposalRequestLine(c.text) }),
     outcome,
     '',
     c.proposal.copy
