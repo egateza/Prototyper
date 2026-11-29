@@ -2,6 +2,32 @@
   "releasesUrl": "https://github.com/egateza/Prototyper/releases",
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2026-11-30",
+      "title": "API Spec: kontrak API bersama dengan mock",
+      "items": [
+        "**API Spec** adalah jenis prototype baru: kontrak API (OpenAPI) yang dipakai bersama beberapa prototype, lengkap dengan halaman dokumentasi yang bisa dikomentari. Buat lewat **Baru** → template *API Spec*, lalu pasang ke prototype lain lewat baris **API Spec** di detail prototype.",
+        "**Mock API otomatis.** Prototype yang memakai API Spec langsung bisa memanggil `/__api/…` dan mendapat data dari contoh di spec, tanpa backend. Request terlihat di tab **Mock API**, dan tombol **Coba** di halaman dokumentasi mengirim request percobaan.",
+        "**Ajukan ke spec.** Butuh endpoint atau field baru? Klik **Ajukan ke spec** di prototype pemakai. Usulan menjadi komentar di API Spec, dan selama usulan masih open, mock prototype Anda bisa langsung menjawab endpoint usulannya. Request yang tidak cocok dengan spec dicatat sebagai *celah*.",
+        "**Dampak perubahan.** Saat **Sebarkan**, Prototyper menunjukkan prototype mana yang terdampak perubahan spec. Hanya prototype yang memakai endpoint yang berubah yang mendapat komentar untuk agent-nya.",
+        "Salinan spec atau desain sistem yang diubah langsung di prototype pemakai tidak lagi tertimpa saat sinkron. Pilih **Timpa** atau **Ajukan perubahan ini** ke spec.",
+        "Komentar dan balasan kini ditampilkan sebagai Markdown, dan panel komentar tidak lagi melebar saat ada banyak komentar."
+      ],
+      "translations": {
+        "en": {
+          "title": "API Spec: shared API contracts with a mock",
+          "items": [
+            "**API Spec** is a new kind of prototype: an API contract (OpenAPI) shared by several prototypes, with a documentation page you can comment on. Create one with **New** → the *API Spec* template, then attach it to other prototypes from the **API Spec** row in the prototype details.",
+            "**Automatic mock API.** Prototypes that use an API Spec can call `/__api/…` right away and get data from the examples in the spec, no backend needed. Requests appear in the **Mock API** tab, and the **Try it** button on the documentation page sends test requests.",
+            "**Propose to spec.** Need a new endpoint or field? Click **Propose to spec** in the consumer prototype. The proposal becomes a comment on the API Spec, and while it is open, your prototype's mock can already answer the proposed endpoint. Requests that do not match the spec are recorded as *gaps*.",
+            "**Change impact.** When you **Sync**, Prototyper shows which prototypes are affected by the spec change. Only prototypes that use a changed endpoint get a comment for their agent.",
+            "Copies of a spec or design system edited directly in a consumer prototype are no longer overwritten on sync. Choose **Overwrite** or **Propose these changes** to the spec.",
+            "Comments and replies are now rendered as Markdown, and the comment panel no longer grows wider when there are many comments."
+          ]
+        }
+      }
+    },
+    {
       "version": "0.4.3",
       "date": "2026-11-29",
       "title": "Bahasa Inggris & pilihan bahasa",

@@ -1,4 +1,19 @@
-## Yang baru di 0.4.3
+## Yang baru di 0.5.0
+
+- **API Spec** (`prototyper new <id> -t api-spec`): kontrak OpenAPI yang dipakai bersama prototype, dengan halaman dokumentasi offline bergaya Swagger (endpoint per tag, pencarian, deep link) yang bisa dikomentari per endpoint. Pasang ke prototype dengan `prototyper api use <prototype> <api-spec>` (atau `new … --api-spec <id>`), sebarkan dengan `prototyper api sync <api-spec>`. Prototype yang punya file OpenAPI sendiri: `prototyper api local`. Lihat juga `api list|show|status|detach|docs`. Folder spec baru: `PROTOTYPER_API_WORKSPACE`.
+- **Mock API** di prototype static yang punya spec: `/__api/…` dijawab dari `example`/`examples` di spec (atau dibuat dari schema). Pilih respons dengan header `Prefer: code=404, example=<nama>, delay=800` atau query `__code`/`__example`/`__delay`. Atur dengan `apiSpec.mock` di `prototyper.json` (`false` atau `{ basePath, delayMs }`). Riwayat request ada di tab **Mock API** dan `prototyper api mock <id>`. Tombol **Coba** di halaman dokumentasi mengirim request ke mock dan menampilkan perintah curl-nya.
+- **`api/client.js`** dibuat saat `api use`/`api sync`: satu fungsi fetch per `operationId`, ditambah `setBaseUrl`, `ApiError`, dan typedef JSDoc dari `components.schemas`.
+- **Celah & usulan dua arah.** Request ke mock yang tidak cocok dengan spec (endpoint, method, parameter query, atau field body, termasuk yang bersarang) dicatat di `.prototyper/api-gaps.json` (`prototyper api gaps`). Kebutuhan pemakai diajukan dengan `prototyper api propose <id> "…" [-e "GET /…"] [--gap g1] [--copy] [--spec usulan.yaml]` atau tombol **Ajukan ke spec**, dan menjadi komentar `proposal` di API Spec (giliran agent). Dengan `--spec`, mock peminta menjawab endpoint usulan selama usulan masih open. Saat usulan ditutup, peminta mendapat komentar untuk `api sync`. Pantau dengan `prototyper api proposals <id>`.
+- **Dampak perubahan spec.** `api sync` membandingkan versi lama dan baru spec (breaking / perlu dicek / aman) dan mencari pemakaian endpoint di kode pemakai. Hanya pemakai yang memakai endpoint yang berubah yang mendapat komentar `specChange` untuk agent. `--dry-run` menampilkan dampak tanpa menyalin, `--no-notify` tanpa komentar. Di Web UI, **Sebarkan**/**Sinkronkan** menampilkan pratinjau dampak dulu. Versi spec (`info.version`) salinan vs sumber tampil di status pemakai.
+- **Salinan yang diubah di pemakai** (API Spec dan desain sistem) dicatat di `.prototyper/copies.json`. `sync`/`use` tidak menimpa salinan yang diubah (`modified`/`conflict`) tanpa `--force` (tombol **Timpa**). Perubahan di salinan API Spec bisa diajukan ke spec dengan `api propose --copy` (tombol **Ajukan perubahan ini**).
+- `comments context` menyertakan bagian spec yang dirujuk komentar (operasi, skema, endpoint usulan, definisi terbaru untuk `specChange`).
+- Komentar dan balasan dirender sebagai Markdown (aman, tanpa HTML mentah).
+- Header panel komentar boleh turun baris di semua lebar layar, sehingga panel tidak lagi melebar saat ada 2 komentar atau lebih.
+- Dependensi baru: `yaml`.
+
+Pembaruan ke 0.5.0 mengubah kode server, jadi Prototyper dimulai ulang sekali.
+
+## 0.4.3
 
 - **Bahasa Inggris.** Web UI (termasuk skrip komentar di pratinjau), pesan error API, CLI (termasuk `--help`), tray Windows, bagian Prototyper di `AGENTS.md` prototype, dan halaman *Yang baru* kini tersedia dalam Bahasa Indonesia dan Inggris.
 - **Pilihan bahasa** di header sidebar Web UI, menu klik kanan tray, atau `prototyper lang [auto|id|en]`. Disimpan di `<PROTOTYPER_HOME>/settings.json`; `auto` mengikuti bahasa browser (Web UI) atau OS (CLI, tray), bahasa lain menjadi Inggris. `PROTOTYPER_LANG` menimpa pengaturan. API: `GET`/`PUT /api/settings`, `lang` di `/api/health`.

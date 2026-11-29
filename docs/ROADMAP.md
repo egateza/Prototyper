@@ -118,7 +118,7 @@ Keputusan awal (bisa diubah sebelum tahap A dimulai):
 - [x] Web UI: label **API Spec** di sidebar & tray, panel spec (daftar endpoint, pemakai, status, tombol Sinkronkan), pilihan spec di dialog **Baru**
 - [x] i18n (id + en) untuk semua teks, tes core + route + CLI, `examples/sembako-api`
 - [x] DESIGN.md §10i
-- [ ] Entri `web/whatsnew.json` untuk API Spec (tahap A–D), saat naik versi
+- [x] Entri `web/whatsnew.json` untuk API Spec (tahap A–D): 0.5.0
 
 #### Tahap B — Mock server (prototype terasa "hidup") — selesai untuk mode static
 
