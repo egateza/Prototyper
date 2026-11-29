@@ -1,4 +1,12 @@
-## Yang baru di 0.4.2
+## Yang baru di 0.4.3
+
+- **Bahasa Inggris.** Web UI (termasuk skrip komentar di pratinjau), pesan error API, CLI (termasuk `--help`), tray Windows, bagian Prototyper di `AGENTS.md` prototype, dan halaman *Yang baru* kini tersedia dalam Bahasa Indonesia dan Inggris.
+- **Pilihan bahasa** di header sidebar Web UI, menu klik kanan tray, atau `prototyper lang [auto|id|en]`. Disimpan di `<PROTOTYPER_HOME>/settings.json`; `auto` mengikuti bahasa browser (Web UI) atau OS (CLI, tray), bahasa lain menjadi Inggris. `PROTOTYPER_LANG` menimpa pengaturan. API: `GET`/`PUT /api/settings`, `lang` di `/api/health`.
+- Versi Prototyper dipindah ke bawah logo sidebar.
+
+Pembaruan ke 0.4.3 mengubah kode server, jadi Prototyper dimulai ulang sekali.
+
+## 0.4.2
 
 - **Asal penulis komentar.** Komentar, balasan, dan penyelesaian dari Web UI di komputer ini ditulis sebagai **Pengguna (PC ini)**. Dari HP yang dipasangkan, penulisnya adalah nama perangkat itu (default dari User-Agent, mis. *Android · Chrome*), dan `deviceId` ikut disimpan di `comments.json` sehingga nama yang tampil mengikuti nama perangkat terbaru. Browser HP tidak bisa membaca nama host atau ID perangkat, jadi nama diambil dari pairing.
 - **Ganti nama perangkat** dari dialog **Hubungkan HP** (sebelumnya hanya lewat API `PATCH /api/devices/:id`).

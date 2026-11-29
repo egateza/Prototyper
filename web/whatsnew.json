@@ -2,6 +2,26 @@
   "releasesUrl": "https://github.com/egateza/Prototyper/releases",
   "releases": [
     {
+      "version": "0.4.3",
+      "date": "2026-11-29",
+      "title": "Bahasa Inggris & pilihan bahasa",
+      "items": [
+        "**Prototyper kini tersedia dalam Bahasa Inggris.** Web UI, pesan error, CLI, tray, dan halaman *Yang baru* mengikuti bahasa yang dipilih.",
+        "Pilih bahasa lewat menu di header sidebar Web UI, menu klik kanan tray, atau perintah `prototyper lang`. Pilihan **Otomatis** mengikuti bahasa browser atau sistem.",
+        "Versi Prototyper kini tampil di bawah logo sidebar."
+      ],
+      "translations": {
+        "en": {
+          "title": "English & language selection",
+          "items": [
+            "**Prototyper is now available in English.** The Web UI, error messages, CLI, tray, and the *What's new* page follow the selected language.",
+            "Choose a language from the menu in the Web UI sidebar header, the tray right-click menu, or the `prototyper lang` command. **Automatic** follows your browser or system language.",
+            "The Prototyper version now appears below the sidebar logo."
+          ]
+        }
+      }
+    },
+    {
       "version": "0.4.2",
       "date": "2026-11-23",
       "title": "Nama perangkat di komentar & panel komentar mobile",
