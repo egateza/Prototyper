@@ -2,7 +2,9 @@ import type { FastifyPluginAsync } from 'fastify';
 import { cleanAttachments } from '../../core/attachments.js';
 import { AGENT_IDS, isAgentId, type AgentInfo, type AgentRunInfo, type AgentRunner } from '../../core/agent.js';
 import type { ResumeState } from '../../core/agentsession.js';
+import { listComments } from '../../core/comments.js';
 import { AppError } from '../../core/errors.js';
+import { commentMentionIds, mentionIds, resolveMentions } from '../../core/mentions.js';
 import type { LogLine } from '../../core/logs.js';
 import type { Registry } from '../../core/registry.js';
 import { defineMessages } from '../../core/i18n.js';
@@ -69,12 +71,21 @@ export const agentRoutes: FastifyPluginAsync<{ registry: Registry; agent: AgentR
     }
     const attachments = await cleanAttachments(p.path, b.attachments);
     if (b.resume !== undefined && typeof b.resume !== 'boolean') throw new AppError('BAD_REQUEST', t('badResume'));
+    // Project yang di-mention di komentar yang akan dikerjakan (dan di pesan): referensi baca untuk agent.
+    const waiting = await listComments(p.path, { status: 'open', waitingFor: 'agent' }).catch(() => []);
+    const ids = new Set(commentIds ?? []);
+    const mentionedIds = [
+      ...waiting.filter((c) => !ids.size || ids.has(c.id)).flatMap((c) => commentMentionIds(c)),
+      ...mentionIds(typeof b.message === 'string' ? b.message : ''),
+    ];
+    const mentions = await resolveMentions(registry, [...new Set(mentionedIds)], p.id);
     const run = await agent.run(p, {
       ...(isAgentId(b.agent) ? { agent: b.agent } : {}),
       ...(typeof b.resume === 'boolean' ? { resume: b.resume } : {}),
       ...(commentIds ? { commentIds } : {}),
       ...(typeof b.message === 'string' ? { message: b.message } : {}),
       ...(attachments.length ? { attachments } : {}),
+      ...(mentions.length ? { mentions } : {}),
     });
     reply.code(202);
     return { id: p.id, running: true, run };

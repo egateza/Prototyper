@@ -412,6 +412,21 @@ dialog.small p { margin: 0; }
 .cm-text.md li + li { margin-top: 2px; }
 .cm-text.md li.md-d1 { margin-left: 16px; } .cm-text.md li.md-d2 { margin-left: 32px; } .cm-text.md li.md-d3 { margin-left: 48px; }
 .cm-text.md code { font: 12px var(--mono); background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+/* Mention project (@id): chip di teks komentar + daftar saran saat mengetik @ */
+.mention { display: inline-block; font-weight: 600; font-size: .95em; line-height: 1.35; padding: 0 5px; border-radius: 5px; color: var(--accent-ink); background: var(--accent-soft); text-decoration: none; white-space: nowrap; }
+.mention:hover { text-decoration: none; background: var(--accent-line); }
+.mention[data-kind="design-system"] { color: color-mix(in oklab, var(--accent) 80%, var(--fg)); }
+.mention[data-kind="api-spec"] { color: color-mix(in oklab, var(--ok) 75%, var(--fg)); background: color-mix(in oklab, var(--ok) 12%, transparent); }
+.mention-pop { position: fixed; z-index: 70; max-height: 300px; overflow: auto; padding: 4px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r); box-shadow: var(--shadow-lg); }
+.mention-pop[hidden] { display: none; }
+.mention-head { font-size: 11px; font-weight: 600; color: var(--muted); padding: 4px 8px 6px; }
+.mention-empty { font-size: 12.5px; padding: 8px; }
+.mention-opt { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; }
+.mention-opt[aria-selected="true"], .mention-opt:hover { background: var(--accent-soft); }
+.mention-t { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
+.mention-t b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-t small { font: 11.5px var(--mono); color: var(--muted); }
+.mention-opt .kind-tag { margin: 0; }
 .cm-text.md pre { background: var(--surface-2); border-radius: var(--r-sm); padding: 8px 10px; overflow: auto; }
 .cm-text.md pre code { background: none; padding: 0; white-space: pre; }
 .cm-text.md blockquote { border-left: 3px solid var(--border-strong); padding-left: 10px; color: var(--fg-2); }
@@ -502,6 +517,42 @@ dialog.small p { margin: 0; }
 .agent-undone { font-style: italic; }
 .cf-list { margin: 0 0 14px; padding: 8px 10px 8px 26px; max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r); font: 12px/1.6 var(--mono); }
 .cf-list[hidden] { display: none; }
+/* Dialog Tampilan: kartu gaya dengan pratinjau mini + mode warna (seg) */
+.appear-sec { display: grid; gap: 8px; }
+.appear-label { font-size: 12.5px; font-weight: 600; color: var(--fg-2); }
+.appear-styles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.appear-card { position: relative; display: grid; align-content: start; gap: 8px; padding: 8px; border: 1px solid var(--border-strong); border-radius: var(--r); background: var(--surface); cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.appear-card:hover { border-color: var(--fg-2); }
+.appear-card:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.appear-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.appear-card input { position: absolute; opacity: 0; pointer-events: none; }
+.appear-card:has(input:checked)::after { content: ""; position: absolute; top: 14px; right: 14px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
+  box-shadow: 0 0 0 2px var(--surface); }
+.appear-name { display: grid; gap: 1px; padding: 0 4px 2px; }
+.appear-name b { font-size: 13.5px; font-weight: 600; color: var(--fg); }
+.appear-name small { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+/* Pratinjau mini: warna tetap per gaya (bukan token aktif) agar kedua kartu selalu tampil sesuai gayanya */
+.appear-thumb { --tb: #f6f6fa; --ts: #ffffff; --tl: #e4e3ec; --ta: #6d5efc; --tr: 4px; --tp: 999px;
+  display: grid; grid-template-columns: 34% 1fr; height: 88px; overflow: hidden; border-radius: calc(var(--r) - 4px); background: var(--tb); border: 1px solid var(--tl); }
+.appear-thumb.th-dark { --tb: #0d0d12; --ts: #15151c; --tl: #2c2c37; }
+.appear-thumb.th-carbon { --tb: #f4f4f4; --ts: #ffffff; --tl: #e0e0e0; --ta: #0f62fe; --tr: 0; --tp: 0; }
+.appear-thumb.th-carbon.th-dark { --tb: #161616; --ts: #262626; --tl: #393939; }
+.appear-thumb > span { display: flex; flex-direction: column; gap: 5px; padding: 8px 7px; min-width: 0; }
+.appear-thumb span { display: block; }
+.th-side { background: var(--ts); border-right: 1px solid var(--tl); }
+.th-dot { width: 10px; height: 10px; border-radius: var(--tr); background: var(--ta); margin-bottom: 2px; }
+.th-ln { height: 5px; border-radius: var(--tr); background: var(--tl); }
+.th-ln.on { background: color-mix(in oklab, var(--ta) 35%, var(--tl)); }
+.th-ln.w { width: 60%; }
+.th-ln.s { width: 55%; }
+.th-card { display: grid !important; gap: 4px; padding: 6px; background: var(--ts); border: 1px solid var(--tl); border-radius: var(--tr); }
+.th-btn { margin-top: auto; width: 26px; height: 9px; border-radius: var(--tp); background: var(--ta); }
+.th-main .th-btn { align-self: flex-start; }
+.th-carbon .th-side .th-ln.on { box-shadow: inset 2px 0 0 var(--ta); }
+.appear-modes button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 8px; }
+.appear-modes button svg { width: 14px; height: 14px; flex: none; }
+@media (max-width: 420px) { .appear-styles { grid-template-columns: 1fr; } }
 .lang-list { display: grid; gap: 10px; margin: 14px 0; }
 .lang-opt { cursor: pointer; font-size: 14px; color: var(--fg); }
 .lang-opt:has(input:disabled) { cursor: default; opacity: .7; }

@@ -39,6 +39,7 @@ Pengguna menulis komentar di Web UI Prototyper. Bila diminta "kerjakan komentar"
 
 1. Ambil yang giliran agent: `prototyper comments sembako-ds --waiting agent --json`. Perhatikan `page`, `anchor` (elemen yang diklik/diblok pengguna: `selector` CSS, `text`, `quote`, `html` (potongan elemen saat komentar dibuat, berguna bila selector sudah usang) — cari elemen itu di kode), balasan, dan `answer` pada pertanyaan berpilihan.
    Komentar/balasan bisa punya `attachments`: gambar dari pengguna (mis. tangkapan layar atau contoh desain), path relatif terhadap folder ini. Buka gambarnya dengan tool baca file sebelum mengerjakan.
+   Komentar bisa menyebut project lain dengan `@id` (field `mentions`: `id`, `name`, `kind`, `path`) sebagai referensi, mis. "buat seperti halaman login di @kasir". Baca file di `path` itu bila perlu, tetapi jangan mengubahnya.
    Sebelum mengerjakan tiap komentar, lihat riwayatnya: `prototyper comments context sembako-ds <commentId> --json` → komentar selesai terkait (halaman/elemen sama) dan keputusan sebelumnya dari `.prototyper/DECISIONS.md`. Jangan mengulang perubahan yang sudah dibatalkan atau diminta dikembalikan.
 2. Kerjakan satu per satu, lalu laporkan lewat `prototyper comments reply sembako-ds <commentId> "<ringkasan perubahan>"` dan biarkan komentar tetap open.
    **Jangan menutup komentar** (`prototyper comments resolve`): penggunalah yang memeriksa hasil dan menentukan pekerjaan selesai. Resolve hanya bila pengguna secara eksplisit memintanya.

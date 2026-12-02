@@ -1,7 +1,7 @@
 // Web UI Prototyper — layout Workspace: sidebar daftar + detail, pratinjau, dan log live.
 import { FALLBACK_LOCALE, LOCALES, LOCALE_INFO, SOURCE_LOCALE, applyDom, getLocale, intlTag, register, resolveLocale, setLocale, t } from './i18n.js';
 import messages from './locales/app.js';
-import { markdownToPlain, renderMarkdown } from './markdown.js';
+import { markdownToPlain, renderMarkdown, setMentionResolver } from './markdown.js';
 
 // Kamus didaftarkan sebelum konstanta berteks di bawah dievaluasi. Bahasa berganti → halaman dimuat ulang,
 // jadi konstanta seperti LABEL cukup dihitung sekali.
@@ -105,6 +105,7 @@ const ui = {
   device: readPref('prototyper:device', 'desktop'),
   landscape: readPref('prototyper:orientation', 'portrait') === 'landscape',
   theme: readPref('prototyper:theme', 'auto'),
+  style: readPref('prototyper:style', 'default') === 'carbon' ? 'carbon' : 'default',
   sidePinned: readPref('prototyper:sidebar', 'pinned') !== 'auto',
 };
 /** Ukuran jendela pratinjau (px CSS). Desktop = selebar panel. */
@@ -955,7 +956,7 @@ $('#btn-new').addEventListener('click', () => openNew());
 $('#btn-shutdown').addEventListener('click', () => confirmShutdown());
 $('#btn-palette').addEventListener('click', () => openPalette());
 $('#meta').addEventListener('click', () => select(WHATSNEW));
-$('#btn-theme').addEventListener('click', () => setTheme({ auto: 'light', light: 'dark', dark: 'auto' }[ui.theme] ?? 'auto'));
+$('#btn-theme').addEventListener('click', () => openThemeDialog());
 window.addEventListener('hashchange', () => select(decodeURIComponent(location.hash.slice(1))));
 
 document.addEventListener('keydown', (e) => {
@@ -987,14 +988,65 @@ function setTheme(theme) {
   writePref('prototyper:theme', theme);
   applyTheme();
 }
+/** Gaya Web UI: 'default' (bawaan) atau 'carbon' (IBM Carbon, web/carbon.css). Terpisah dari mode terang/gelap. */
+function setStyle(style) {
+  ui.style = style === 'carbon' ? 'carbon' : 'default';
+  writePref('prototyper:style', ui.style);
+  applyTheme();
+}
+const STYLES = ['default', 'carbon'];
+const MODES = ['auto', 'light', 'dark'];
+function openThemeDialog() {
+  renderThemeDialog();
+  const d = $('#dlg-theme');
+  if (!d.open) d.showModal();
+  // Fokus ke gaya terpilih (bukan tombol tutup) agar panah kiri/kanan langsung bisa mengganti gaya.
+  $('#style-list input:checked')?.focus();
+}
+/** Kartu gaya: pratinjau mini (sidebar, kartu, tombol) dengan warna gaya itu sendiri, mengikuti mode terang/gelap yang aktif. */
+function renderThemeDialog() {
+  const scheme = uiScheme();
+  $('#style-list').innerHTML = STYLES.map((v) => {
+    const name = t(v === 'carbon' ? 'styleCarbon' : 'styleDefault');
+    const sub = t(v === 'carbon' ? 'styleCarbonSub' : 'styleDefaultSub');
+    return `<label class="appear-card">
+      <input type="radio" name="style" value="${v}"${v === ui.style ? ' checked' : ''}>
+      <span class="appear-thumb th-${v} th-${scheme}" aria-hidden="true">
+        <span class="th-side"><span class="th-dot"></span><span class="th-ln"></span><span class="th-ln on"></span><span class="th-ln"></span><span class="th-btn"></span></span>
+        <span class="th-main"><span class="th-ln w"></span><span class="th-card"><span class="th-ln"></span><span class="th-ln s"></span></span><span class="th-btn"></span></span>
+      </span>
+      <span class="appear-name"><b>${esc(name)}</b><small>${esc(sub)}</small></span>
+    </label>`;
+  }).join('');
+  const icon = { auto: ICON.auto, light: ICON.sun, dark: ICON.moon };
+  const label = { auto: t('modeAuto'), light: t('modeLight'), dark: t('modeDark') };
+  $('#mode-list').innerHTML = MODES.map((v) => `<button type="button" data-mode="${v}" aria-pressed="${v === ui.theme}"${v === 'auto' ? ` title="${esc(t('modeAutoSub'))}"` : ''}>${icon[v]}<span>${esc(label[v])}</span></button>`).join('');
+}
+$('#style-list').addEventListener('change', (e) => {
+  const i = e.target.closest('input[name="style"]');
+  if (i) setStyle(i.value);
+});
+$('#mode-list').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-mode]');
+  if (!b || !MODES.includes(b.dataset.mode)) return;
+  setTheme(b.dataset.mode);
+  renderThemeDialog();
+  $(`#mode-list button[data-mode="${b.dataset.mode}"]`)?.focus();
+});
+$$('#dlg-theme [data-close]').forEach((b) => b.addEventListener('click', () => $('#dlg-theme').close()));
 function applyTheme() {
   const root = document.documentElement;
   if (ui.theme === 'auto') delete root.dataset.theme; else root.dataset.theme = ui.theme;
+  if (ui.style === 'carbon') root.dataset.style = 'carbon'; else delete root.dataset.style;
+  // Pratinjau di dialog Tampilan ikut mode yang berlaku (mis. sistem berganti gelap saat dialog terbuka).
+  const dark = $$('#style-list .appear-thumb').length && uiScheme() === 'dark';
+  $$('#style-list .appear-thumb').forEach((el) => { el.classList.toggle('th-dark', !!dark); el.classList.toggle('th-light', !dark); });
   const label = { auto: t('themeAuto'), light: t('themeLight'), dark: t('themeDark') }[ui.theme];
   const b = $('#btn-theme');
   b.innerHTML = { auto: ICON.auto, light: ICON.sun, dark: ICON.moon }[ui.theme];
-  b.title = label;
-  b.setAttribute('aria-label', label);
+  const full = ui.style === 'carbon' ? `${label} · ${t('styleCarbon')}` : label;
+  b.title = full;
+  b.setAttribute('aria-label', full);
 }
 mql.addEventListener('change', applyTheme);
 
@@ -3552,7 +3604,9 @@ function commands() {
     }
     if (openUrl(p)) out.push({ ic: '↗', label: t('cmdOpenTab', { name: p.name }), grp: p.id, run: () => window.open(openUrl(p), '_blank', 'noopener') });
   }
-  out.push({ ic: '◐', label: t('cmdTheme'), grp: VIEW, run: () => $('#btn-theme').click() });
+  out.push({ ic: '◐', label: t('cmdTheme'), grp: VIEW, run: () => setTheme({ auto: 'light', light: 'dark', dark: 'auto' }[ui.theme] ?? 'auto') });
+  out.push({ ic: '◧', label: t('cmdAppearance'), grp: VIEW, run: () => openThemeDialog() });
+  out.push({ ic: '▦', label: ui.style === 'carbon' ? t('cmdStyleDefault') : t('cmdStyleCarbon'), grp: VIEW, run: () => setStyle(ui.style === 'carbon' ? 'default' : 'carbon') });
   out.push({ ic: '文', label: t('cmdLanguage', { current: langLabel() }), grp: VIEW, run: () => openLangDialog() });
   out.push({ ic: '⇤', label: ui.sidePinned ? t('cmdSideAuto') : t('cmdSidePin'), grp: VIEW, run: () => setSidePinned(!ui.sidePinned) });
   out.push({ ic: '⇥', label: ui.panelHidden ? t('cmdPanelShow') : t('cmdPanelHide'), grp: VIEW, run: () => setPanelHidden(!ui.panelHidden) });
@@ -3824,6 +3878,127 @@ $('#lang-list').addEventListener('change', async (e) => {
 });
 $$('#dlg-lang [data-close]').forEach((b) => b.addEventListener('click', () => $('#dlg-lang').close()));
 $('#btn-lang').addEventListener('click', () => openLangDialog());
+
+// ---------- Mention project (@id) di komentar ----------
+// Ketik @ di kotak komentar/balasan/edit → daftar project lain (prototype, desain sistem, API Spec).
+// Project yang di-mention menjadi referensi agent (dibaca, tidak diubah); di teks tampil sebagai tautan.
+const MENTION_TA = '#cm-text, form.cm-edit textarea, form.cm-q textarea';
+const MENTION_MAX = 8;
+const mention = { ta: null, start: 0, items: [], sel: 0 };
+const mentionPop = document.createElement('div');
+mentionPop.className = 'mention-pop';
+mentionPop.id = 'mention-pop';
+mentionPop.setAttribute('role', 'listbox');
+mentionPop.setAttribute('aria-label', t('mentionListLabel'));
+mentionPop.hidden = true;
+document.body.append(mentionPop);
+const mentionKind = (p) => (isDs(p) ? 'design-system' : isSpec(p) ? 'api-spec' : 'prototype');
+setMentionResolver((id) => {
+  const p = byId(id);
+  return p ? { name: p.manifest?.name ?? p.id, kind: mentionKind(p) } : null;
+});
+
+/** `@kata` tepat sebelum kursor (tanpa seleksi); null bila bukan sedang mengetik mention. */
+function mentionQuery(ta) {
+  const pos = ta.selectionStart;
+  if (pos !== ta.selectionEnd) return null;
+  const m = ta.value.slice(0, pos).match(/(^|[^\w@/.-])@([a-z0-9-]{0,62})$/i);
+  return m ? { start: pos - m[2].length - 1, q: m[2].toLowerCase() } : null;
+}
+/** Urutan: id berawalan q, nama berawalan q, lalu yang memuat q. Prototype yang sedang dibuka tidak ikut. */
+function mentionCandidates(q) {
+  const rank = (p) => {
+    const name = (p.manifest?.name ?? '').toLowerCase();
+    if (!q || p.id.startsWith(q)) return 0;
+    if (name.startsWith(q)) return 1;
+    return p.id.includes(q) || name.includes(q) ? 2 : -1;
+  };
+  return list
+    .filter((p) => p.id !== cm.id)
+    .map((p) => [rank(p), p])
+    .filter(([r]) => r >= 0)
+    .sort((a, b) => a[0] - b[0] || a[1].id.localeCompare(b[1].id))
+    .slice(0, MENTION_MAX)
+    .map(([, p]) => p);
+}
+function closeMention() {
+  if (mention.ta) mention.ta.removeAttribute('aria-activedescendant');
+  mention.ta = null;
+  mention.items = [];
+  mentionPop.hidden = true;
+}
+function updateMention(ta) {
+  const q = mentionQuery(ta);
+  if (!q) return closeMention();
+  const items = mentionCandidates(q.q);
+  mention.ta = ta;
+  mention.start = q.start;
+  if (items.map((p) => p.id).join() !== mention.items.map((p) => p.id).join()) mention.sel = 0;
+  mention.items = items;
+  renderMention();
+}
+function renderMention() {
+  const ta = mention.ta;
+  if (!ta) return;
+  mentionPop.innerHTML = mention.items.length
+    ? `<div class="mention-head">${t('mentionHead')}</div>${mention.items.map((p, i) => `<button type="button" role="option" id="mention-opt-${i}" class="mention-opt" data-id="${esc(p.id)}" aria-selected="${i === mention.sel}" tabindex="-1">
+        ${avatar(p, 'sm')}<span class="mention-t"><b>${esc(p.manifest?.name ?? p.id)}</b><small>@${esc(p.id)}</small></span>${isDs(p) || isSpec(p) ? kindTag(p) : ''}</button>`).join('')}`
+    : `<div class="mention-empty muted">${t('mentionNone')}</div>`;
+  ta.setAttribute('aria-activedescendant', mention.items.length ? `mention-opt-${mention.sel}` : '');
+  // Di atas kotak teks (form komentar ada di bawah panel); di bawahnya bila ruang di atas tidak cukup.
+  const r = ta.getBoundingClientRect();
+  const w = Math.min(Math.max(r.width, 240), 340);
+  mentionPop.style.width = `${w}px`;
+  mentionPop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+  mentionPop.hidden = false;
+  const h = mentionPop.offsetHeight;
+  if (r.top - h - 6 >= 8) { mentionPop.style.top = `${r.top - h - 6}px`; } else { mentionPop.style.top = `${Math.min(r.bottom + 6, innerHeight - h - 8)}px`; }
+  mentionPop.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+}
+function pickMention(id) {
+  const ta = mention.ta;
+  if (!ta || !id) return closeMention();
+  const end = ta.selectionStart;
+  const after = ta.value.slice(end);
+  const insert = `@${id}${/^\s/.test(after) ? '' : ' '}`;
+  ta.value = ta.value.slice(0, mention.start) + insert + after;
+  const caret = mention.start + insert.length;
+  ta.setSelectionRange(caret, caret);
+  closeMention();
+  ta.focus();
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+document.addEventListener('input', (e) => {
+  if (e.target.matches?.(MENTION_TA)) updateMention(e.target);
+});
+// Capture: tombol navigasi daftar mention diproses sebelum pintasan form (Enter, Ctrl+Enter, Esc).
+document.addEventListener('keydown', (e) => {
+  if (mentionPop.hidden || e.target !== mention.ta) return;
+  const n = mention.items.length;
+  const stop = () => { e.preventDefault(); e.stopPropagation(); };
+  if (e.key === 'Escape') { stop(); return closeMention(); }
+  if (!n || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    stop();
+    mention.sel = (mention.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+    return renderMention();
+  }
+  if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { stop(); pickMention(mention.items[mention.sel]?.id); }
+}, true);
+document.addEventListener('keyup', (e) => {
+  if (e.target.matches?.(MENTION_TA) && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) updateMention(e.target);
+});
+document.addEventListener('click', (e) => {
+  if (e.target.matches?.(MENTION_TA)) updateMention(e.target);
+});
+document.addEventListener('focusout', (e) => {
+  if (e.target === mention.ta) setTimeout(() => { if (document.activeElement !== mention.ta) closeMention(); }, 0);
+});
+// Klik pilihan tanpa memindahkan fokus dari kotak teks.
+mentionPop.addEventListener('mousedown', (e) => e.preventDefault());
+mentionPop.addEventListener('click', (e) => pickMention(e.target.closest('.mention-opt')?.dataset.id));
+addEventListener('resize', closeMention);
+document.addEventListener('scroll', (e) => { if (!mentionPop.contains(e.target)) closeMention(); }, true);
 
 // ---------- Mulai ----------
 applyTheme();

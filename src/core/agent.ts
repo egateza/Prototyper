@@ -11,6 +11,7 @@ import { prompt as pr, t } from './agentmessages.js';
 import { AppError, errorMessage } from './errors.js';
 import { getLocale, getProcessLocale, withLocale, type Locale } from './i18n.js';
 import { LogStore } from './logs.js';
+import type { Mention } from './mentions.js';
 import type { ResolvedPrototype } from './registry.js';
 import { killTree } from './runtime.js';
 
@@ -84,6 +85,8 @@ export interface AgentRunOptions {
   attachments?: string[];
   /** Lanjutkan sesi run sebelumnya bila bisa (default true). false = selalu sesi baru. */
   resume?: boolean;
+  /** Project lain yang di-mention (`@id`) di komentar/pesan: referensi baca untuk agent (mentions.ts). */
+  mentions?: readonly Mention[];
   /** Internal: prompt untuk sesi lanjutan. */
   resumed?: boolean;
   /**
@@ -110,7 +113,8 @@ interface Preset {
   install: 'installClaude' | 'installCodex' | 'installGemini' | 'installCopilot';
   permissions: 'permClaude' | 'permCodex' | 'permGemini' | 'permCopilot';
   output: 'claude-stream' | 'text';
-  args(prompt: string, opts: { apikey: boolean; env: NodeJS.ProcessEnv; supports(flag: string): boolean; images?: readonly string[]; locale?: Locale }): string[];
+  /** `dirs`: folder lain yang boleh dibaca agent (project yang di-mention). */
+  args(prompt: string, opts: { apikey: boolean; env: NodeJS.ProcessEnv; supports(flag: string): boolean; images?: readonly string[]; dirs?: readonly string[]; locale?: Locale }): string[];
   /** true bila gambar lampiran perlu diberikan lewat argumen (agent tidak bisa membuka gambar dengan tool baca file). */
   imageArgs?: boolean;
   /** Flag yang belum ada di versi lama agent: dicek lewat `--help` dan hanya dipakai bila didukung. */
@@ -145,7 +149,7 @@ export const PRESETS: Record<AgentId, Preset> = {
     // --permission-prompts baru ada di Claude Code versi baru; versi lama menolaknya ("unknown option").
     // Tanpa flag itu dontAsk tetap menolak izin yang tidak diizinkan.
     optionalFlags: ['--permission-prompts'],
-    args: (prompt, { apikey, supports, locale }) => [
+    args: (prompt, { apikey, supports, dirs = [], locale }) => [
       '-p', prompt,
       '--output-format', 'stream-json', '--verbose',
       '--permission-mode', 'dontAsk',
@@ -153,6 +157,8 @@ export const PRESETS: Record<AgentId, Preset> = {
       '--allowedTools', CLAUDE_TOOLS.join(','),
       '--append-system-prompt', agentRules('claude', locale),
       ...(apikey ? ['--bare'] : []),
+      // Folder project yang di-mention: tool Read/Glob/Grep boleh membacanya (tetap hanya referensi, lihat prompt).
+      ...dirs.flatMap((d) => ['--add-dir', d]),
     ],
     session: { fresh: (id) => ['--session-id', id], resume: (id) => ['--resume', id] },
   },
@@ -263,6 +269,10 @@ export function agentPrompt(p: ResolvedPrototype, opts: AgentRunOptions = {}): s
   if (opts.message?.trim()) lines.push(pr.in(l, 'message', { message: opts.message.trim() }));
   if (opts.attachments?.length) {
     lines.push(pr.in(l, 'attachments', { files: opts.attachments.map((a) => `\`${a}\``).join(', ') }));
+  }
+  if (opts.mentions?.length) {
+    lines.push(pr.in(l, 'mentions'));
+    for (const m of opts.mentions) lines.push(`- @${m.id} — "${m.name}" (${m.kind}): \`${m.path}\``);
   }
   lines.push(
     '',
@@ -703,7 +713,10 @@ export class AgentRunner {
     const sessionId = preset.session ? (resumed && prev?.session ? prev.session.sessionId : randomUUID()) : null;
     const images = preset.imageArgs ? await runImages(p.path, opts) : [];
     const args = [
-      ...preset.args(agentPrompt(p, { ...opts, resumed, locale: L }), { apikey: this.auth === 'apikey', env: this.env, supports: (f) => !flags.unsupported.has(f), images, locale: L }),
+      ...preset.args(agentPrompt(p, { ...opts, resumed, locale: L }), {
+        apikey: this.auth === 'apikey', env: this.env, supports: (f) => !flags.unsupported.has(f), images, locale: L,
+        dirs: (opts.mentions ?? []).map((m) => m.path).filter((d) => existsSync(d)),
+      }),
       ...(preset.session && sessionId ? (resumed ? preset.session.resume(sessionId) : preset.session.fresh(sessionId)) : []),
     ];
     const info: AgentRunInfo = {

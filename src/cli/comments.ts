@@ -17,6 +17,7 @@ import {
 } from '../core/comments.js';
 import { notifyProposalResolved, proposalEndpoint, specContext, type SpecContext } from '../core/apiproposals.js';
 import { AppError } from '../core/errors.js';
+import { commentMentionIds, resolveMentions, withMentions, type Mention } from '../core/mentions.js';
 import { defineMessages } from '../core/i18n.js';
 import type { Registry } from '../core/registry.js';
 import { printJson } from './output.js';
@@ -24,6 +25,7 @@ import { printJson } from './output.js';
 const t = defineMessages({
   id: {
     imageTag: '[gambar]',
+    mentionsLine: '    ↗ referensi (hanya baca): {list}',
     waitingUser: 'menunggu pengguna',
     waitingAgent: 'menunggu agent',
     anchorText: '(teks: {text})',
@@ -108,6 +110,7 @@ const t = defineMessages({
   },
   en: {
     imageTag: '[image]',
+    mentionsLine: '    ↗ references (read only): {list}',
     waitingUser: 'waiting for user',
     waitingAgent: 'waiting for agent',
     anchorText: '(text: {text})',
@@ -214,7 +217,7 @@ const attachmentLines = (list: readonly string[] | undefined, pre: string) => (l
 
 const waitingLabel = (role: Role): string => (role === 'user' ? t('waitingUser') : t('waitingAgent'));
 
-export function formatComment(c: Comment): string {
+export function formatComment(c: Comment & { mentions?: readonly Mention[] }): string {
   const head = `${c.id}  [${c.status}${c.waitingFor ? ` · ${waitingLabel(c.waitingFor)}` : ''}]  ${c.page}  — ${c.author}, ${when(c.createdAt)}`;
   const lines = [head];
   if (c.anchor) {
@@ -233,6 +236,7 @@ export function formatComment(c: Comment): string {
   }
   if (c.text) lines.push(indent(c.text, '    '));
   lines.push(...attachmentLines(c.attachments, '    '));
+  if (c.mentions?.length) lines.push(t('mentionsLine', { list: c.mentions.map((m) => `@${m.id} ${m.path}`).join(', ') }));
   for (const r of c.replies) {
     if (r.options) {
       lines.push(indent(t('asks', { author: r.author, id: r.id, multi: r.multi ? t('multiAllowed') : '', text: r.text }), '    '));
@@ -255,8 +259,8 @@ export function formatComment(c: Comment): string {
 }
 
 /** Teks `comments context`: komentar lengkap, lalu komentar selesai terkait dan keputusan secara ringkas. */
-export function formatContext(ctx: CommentContext & { spec?: SpecContext }): string {
-  const out = [formatComment(ctx.comment)];
+export function formatContext(ctx: CommentContext & { spec?: SpecContext; mentions?: readonly Mention[] }): string {
+  const out = [formatComment(ctx.mentions?.length ? { ...ctx.comment, mentions: ctx.mentions } : ctx.comment)];
   out.push('', t('relatedResolved', { n: ctx.related.length }));
   if (!ctx.related.length) out.push(t('none'));
   for (const r of ctx.related) {
@@ -345,10 +349,11 @@ export function registerCommentCommands(program: Command, act: Act): void {
           includeArchive: !!o.includeArchive,
         });
         const counts = countComments(p.path);
-        if (ctx.json) return printJson({ id: p.id, counts, comments: list });
+        const withRefs = await withMentions(ctx.registry, p.id, list);
+        if (ctx.json) return printJson({ id: p.id, counts, comments: withRefs });
         console.log(`${t('listHeader', { id: p.id, open: counts.open, waitingUser: counts.waitingUser, resolved: counts.resolved })}\n`);
         if (!list.length) console.log(status === 'open' ? t('noOpenComments') : t('noComments'));
-        console.log(list.map(formatComment).join('\n\n'));
+        console.log(withRefs.map(formatComment).join('\n\n'));
       }),
     );
 
@@ -362,7 +367,8 @@ export function registerCommentCommands(program: Command, act: Act): void {
         const p = await ctx.registry.require(id ?? '');
         const c = await commentContext(p.path, cid ?? '', { includeArchive: !!o.includeArchive });
         const spec = await specContext(ctx.registry, p.id, c.comment).catch(() => null);
-        const full = spec ? { ...c, spec } : c;
+        const mentions = await resolveMentions(ctx.registry, commentMentionIds(c.comment), p.id);
+        const full = { ...c, ...(spec ? { spec } : {}), ...(mentions.length ? { mentions } : {}) };
         if (ctx.json) return printJson(full);
         console.log(formatContext(full));
       }),

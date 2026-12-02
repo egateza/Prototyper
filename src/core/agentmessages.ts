@@ -27,9 +27,11 @@ export const prompt = defineMessages({
     focus: 'Fokus hanya pada komentar: {ids}.',
     message: 'Pesan dari pengguna: {message}',
     attachments: 'Gambar lampiran dari pengguna (path relatif terhadap folder ini; buka dengan tool baca file): {files}.',
+    mentions:
+      'Komentar menyebut project lain dengan `@id` sebagai referensi (mis. "buat seperti halaman login di @kasir"). Baca file di folder project itu bila perlu, tetapi JANGAN mengubahnya; semua perubahan tetap di folder kerja ini:',
     steps: 'Langkah:',
     step1: '1. `prototyper comments {id} --waiting agent --json` — komentar yang giliran agent. Perhatikan `page`, `anchor` (selector CSS / teks / potongan `html` elemen yang diklik pengguna), balasan, dan `answer` pada pertanyaan berpilihan.',
-    step1Attachments: '   Bila komentar/balasan punya `attachments` (gambar dari pengguna, path relatif terhadap folder ini), buka gambarnya dengan tool baca file sebelum mengerjakan.',
+    step1Attachments: '   Bila komentar/balasan punya `attachments` (gambar dari pengguna, path relatif terhadap folder ini), buka gambarnya dengan tool baca file sebelum mengerjakan. Bila punya `mentions` (project lain yang disebut dengan `@id`), `path`-nya adalah folder referensi yang boleh dibaca, bukan diubah.',
     step1Context:
       '   Sebelum mengerjakan tiap komentar, jalankan `prototyper comments context {id} <commentId> --json`: komentar selesai terkait (halaman/elemen sama) dan keputusan sebelumnya (`.prototyper/DECISIONS.md`). Jangan mengulang perubahan yang sudah dibatalkan atau diminta dikembalikan.',
     step2: '2. Kerjakan satu per satu dengan mengedit file di folder ini, lalu laporkan lewat `prototyper comments reply {id} <commentId> "<ringkasan perubahan>"` dan biarkan komentar tetap open.',
@@ -55,9 +57,11 @@ export const prompt = defineMessages({
     focus: 'Focus only on these comments: {ids}.',
     message: 'Message from the user: {message}',
     attachments: 'Images attached by the user (paths relative to this folder; open them with the file read tool): {files}.',
+    mentions:
+      'The comments mention other projects with `@id` as a reference (e.g. "make it like the login page in @kasir"). Read files in those project folders when needed, but do NOT change them; all changes stay in this working folder:',
     steps: 'Steps:',
     step1: '1. `prototyper comments {id} --waiting agent --json` — comments waiting for the agent. Pay attention to `page`, `anchor` (CSS selector / text / `html` snippet of the element the user clicked), replies, and `answer` on multiple-choice questions.',
-    step1Attachments: '   If a comment/reply has `attachments` (images from the user, paths relative to this folder), open the images with the file read tool before starting.',
+    step1Attachments: '   If a comment/reply has `attachments` (images from the user, paths relative to this folder), open the images with the file read tool before starting. If it has `mentions` (other projects referenced with `@id`), their `path` is a reference folder you may read, not change.',
     step1Context:
       '   Before working on each comment, run `prototyper comments context {id} <commentId> --json`: related resolved comments (same page/element) and earlier decisions (`.prototyper/DECISIONS.md`). Do not repeat changes that were undone or that the user asked to revert.',
     step2: '2. Work on them one at a time by editing files in this folder, then report with `prototyper comments reply {id} <commentId> "<summary of changes>"` and leave the comment open.',

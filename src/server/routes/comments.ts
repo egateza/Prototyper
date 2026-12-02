@@ -24,6 +24,7 @@ import type { DeviceStore } from '../../core/devices.js';
 import type { AgentRunner } from '../../core/agent.js';
 import { notifyProposalResolved, specContext } from '../../core/apiproposals.js';
 import { AppError } from '../../core/errors.js';
+import { commentMentionIds, resolveMentions, withMentions } from '../../core/mentions.js';
 import type { Registry } from '../../core/registry.js';
 import { defineMessages } from '../../core/i18n.js';
 
@@ -100,16 +101,18 @@ export const commentRoutes: FastifyPluginAsync<{ registry: Registry; agent?: Age
         ...(w ? { waitingFor: w } : {}),
         includeArchive: flag(req.query.archive),
       });
-      return { id: p.id, counts: countComments(p.path), comments: named(comments) };
+      return { id: p.id, counts: countComments(p.path), comments: await withMentions(registry, p.id, named(comments)) };
     },
   );
 
   // Konteks untuk agent: thread + komentar selesai terkait + keputusan dari DECISIONS.md.
   // Prototype yang punya spec mendapat juga `spec`: bagian spec yang dirujuk komentar (apiproposals.ts).
+  // `mentions`: project lain yang di-mention di thread ini (referensi baca untuk agent).
   app.get<CParams & { Querystring: { archive?: string } }>('/prototypes/:id/comments/:cid/context', async (req) => {
     const ctx = await commentContext(await dirOf(req.params.id), req.params.cid, { includeArchive: flag(req.query.archive) });
     const spec = await specContext(registry, req.params.id, ctx.comment).catch(() => null);
-    return spec ? { ...ctx, spec } : ctx;
+    const mentions = await resolveMentions(registry, commentMentionIds(ctx.comment), req.params.id);
+    return { ...ctx, ...(spec ? { spec } : {}), ...(mentions.length ? { mentions } : {}) };
   });
 
   app.post<Params & { Body: Body }>('/prototypes/:id/comments', async (req, reply) => {

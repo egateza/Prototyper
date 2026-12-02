@@ -1,4 +1,14 @@
-## Yang baru di 0.5.0
+## Yang baru di 0.6.0
+
+- **Gaya IBM Carbon** untuk Web UI, di samping gaya *Default* yang tetap ada. Dipilih di dialog **Tampilan** (tombol tema di bawah sidebar, atau palet perintah: *Tampilan*, *Gaya: pakai IBM Carbon*); disimpan per browser di `localStorage` (`prototyper:style`). Mode terang/gelap/otomatis tetap terpisah dan berlaku untuk kedua gaya (Carbon g10 / g100). Gaya ini ada di `web/carbon.css` dan hanya aktif dengan `<html data-style="carbon">`. Font IBM Plex dipakai bila terpasang di sistem.
+- **Perubahan perilaku:** klik tombol tema kini membuka dialog **Tampilan**. Ganti mode sekali klik tetap ada di palet perintah (*Tema: otomatis / terang / gelap*).
+- **Mention project di komentar:** ketik `@` di kotak komentar/balasan/edit untuk memilih prototype, desain sistem, atau API Spec lain (↑/↓, Enter/Tab, Esc). `@id` di teks komentar tampil sebagai tautan ke project itu; id yang tidak terdaftar, alamat email, dan isi kode diabaikan.
+- **Mention sebagai referensi agent:** saat agent dijalankan, project yang di-mention di komentar yang dikerjakan (dan di pesan) masuk ke prompt beserta path-nya, dengan instruksi untuk membaca saja. Claude Code mendapat `--add-dir <folder>` per project. `prototyper comments --json`, `comments context`, dan API komentar menyertakan `mentions` (`id`, `name`, `kind`, `path`); output teks CLI menampilkan baris referensi. Bagian Prototyper di `AGENTS.md` prototype ikut menjelaskannya (`prototyper agents sync`).
+- Gaya Carbon: state disabled tombol (termasuk **Work on it** di bar agent dan di komentar) mengikuti warna disabled Carbon; footer sidebar tidak lagi meluber.
+
+Pembaruan ke 0.6.0 mengubah kode server, jadi Prototyper dimulai ulang sekali.
+
+## 0.5.0
 
 - **API Spec** (`prototyper new <id> -t api-spec`): kontrak OpenAPI yang dipakai bersama prototype, dengan halaman dokumentasi offline bergaya Swagger (endpoint per tag, pencarian, deep link) yang bisa dikomentari per endpoint. Pasang ke prototype dengan `prototyper api use <prototype> <api-spec>` (atau `new … --api-spec <id>`), sebarkan dengan `prototyper api sync <api-spec>`. Prototype yang punya file OpenAPI sendiri: `prototyper api local`. Lihat juga `api list|show|status|detach|docs`. Folder spec baru: `PROTOTYPER_API_WORKSPACE`.
 - **Mock API** di prototype static yang punya spec: `/__api/…` dijawab dari `example`/`examples` di spec (atau dibuat dari schema). Pilih respons dengan header `Prefer: code=404, example=<nama>, delay=800` atau query `__code`/`__example`/`__delay`. Atur dengan `apiSpec.mock` di `prototyper.json` (`false` atau `{ basePath, delayMs }`). Riwayat request ada di tab **Mock API** dan `prototyper api mock <id>`. Tombol **Coba** di halaman dokumentasi mengirim request ke mock dan menampilkan perintah curl-nya.

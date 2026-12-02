@@ -1,0 +1,186 @@
+/* ============ Gaya IBM Carbon ============
+ * Aktif bila <html data-style="carbon">. Gaya default (style.css) tetap utuh;
+ * file ini hanya menimpa token dan sebagian komponen. Mode terang/gelap tetap
+ * lewat data-theme: terang = tema Carbon g10, gelap = g100.
+ * Font IBM Plex Sans dipakai bila terpasang di sistem, selain itu jatuh ke font sistem. */
+:root[data-style="carbon"] {
+  --bg: #f4f4f4; --surface: #ffffff; --surface-2: #e8e8e8; --surface-3: #e0e0e0;
+  --fg: #161616; --fg-2: #393939; --muted: #6f6f6f; --border: #e0e0e0; --border-strong: #8d8d8d;
+  --ok: #198038; --warn: #b28600; --err: #da1e28; --idle: #a8a8a8;
+  --shadow-sm: none;
+  --shadow: 0 2px 6px rgb(0 0 0 / .2);
+  --shadow-lg: 0 2px 6px rgb(0 0 0 / .3);
+  --log-bg: #161616; --log-fg: #f4f4f4;
+  --accent: #0f62fe;
+  --info: #0043ce;
+  --r-sm: 0; --r: 0; --r-lg: 0; --r-pill: 0;
+  --font: "IBM Plex Sans", "Helvetica Neue", Arial, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", Menlo, "Cascadia Code", Consolas, monospace;
+  --focus: #0f62fe;
+  --field: #f4f4f4;
+  --accent-soft: #e0e0e0;
+  --accent-line: #8d8d8d;
+  --accent-ink: #0f62fe;
+  /* button-disabled / text-on-color-disabled Carbon */
+  --btn-disabled: #c6c6c6; --text-disabled: #8d8d8d;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-style="carbon"]:not([data-theme="light"]) {
+    --bg: #161616; --surface: #262626; --surface-2: #333333; --surface-3: #393939;
+    --fg: #f4f4f4; --fg-2: #c6c6c6; --muted: #a8a8a8; --border: #393939; --border-strong: #6f6f6f;
+    --ok: #42be65; --warn: #f1c21b; --err: #fa4d56; --idle: #6f6f6f;
+    --shadow: 0 2px 6px rgb(0 0 0 / .8); --shadow-lg: 0 2px 6px rgb(0 0 0 / .8);
+    --log-bg: #0b0b0b; --info: #4589ff;
+    --focus: #ffffff; --field: #393939;
+    --accent-soft: #393939; --accent-line: #6f6f6f; --accent-ink: #78a9ff;
+    --btn-disabled: #525252; --text-disabled: #8d8d8d;
+    color-scheme: dark;
+  }
+}
+:root[data-style="carbon"][data-theme="dark"] {
+  --bg: #161616; --surface: #262626; --surface-2: #333333; --surface-3: #393939;
+  --fg: #f4f4f4; --fg-2: #c6c6c6; --muted: #a8a8a8; --border: #393939; --border-strong: #6f6f6f;
+  --ok: #42be65; --warn: #f1c21b; --err: #fa4d56; --idle: #6f6f6f;
+  --shadow: 0 2px 6px rgb(0 0 0 / .8); --shadow-lg: 0 2px 6px rgb(0 0 0 / .8);
+  --log-bg: #0b0b0b; --info: #4589ff;
+  --focus: #ffffff; --field: #393939;
+  --accent-soft: #393939; --accent-line: #6f6f6f; --accent-ink: #78a9ff;
+  --btn-disabled: #525252; --text-disabled: #8d8d8d;
+  color-scheme: dark;
+}
+
+/* Dasar: tipografi Carbon (body-compact-01: 14px/18px, letter-spacing .16px) */
+:root[data-style="carbon"] body { font: 14px/1.29 var(--font); letter-spacing: .16px; }
+:root[data-style="carbon"] :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+:root[data-style="carbon"] ::selection { background: #a6c8ff; color: #161616; }
+:root[data-style="carbon"] code { border-radius: 0; }
+:root[data-style="carbon"] kbd { border-radius: 0; border-bottom-width: 1px; }
+:root[data-style="carbon"] .brand { font-weight: 600; letter-spacing: 0; }
+:root[data-style="carbon"] dialog h2 { font-weight: 400; font-size: 20px; letter-spacing: 0; }
+:root[data-style="carbon"] .ws-group { font-weight: 600; letter-spacing: .32px; text-transform: none; font-size: 12px; }
+
+/* Tombol: persegi, teks kiri, primer biru, sekunder abu gelap, tersier = garis biru */
+:root[data-style="carbon"] .btn {
+  height: 40px; padding: 0 16px; border-radius: 0; font-weight: 400; font-size: 14px; letter-spacing: .16px;
+  border: 1px solid var(--accent); color: var(--accent-ink); background: transparent;
+  transition: background .07s, color .07s, border-color .07s;
+}
+:root[data-style="carbon"] .btn:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-style="carbon"] .btn:active:not(:disabled) { transform: none; background: #002d9c; }
+:root[data-style="carbon"] .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; box-shadow: inset 0 0 0 3px var(--surface); }
+:root[data-style="carbon"] .btn.sm { height: 32px; padding: 0 12px; font-size: 14px; }
+:root[data-style="carbon"] .btn.primary { background: #0f62fe; border-color: #0f62fe; color: #fff; }
+:root[data-style="carbon"] .btn.primary:hover:not(:disabled) { background: #0050e6; border-color: #0050e6; }
+:root[data-style="carbon"] .btn.ghost { border-color: transparent; color: var(--accent-ink); }
+:root[data-style="carbon"] .btn.ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--accent-ink); border-color: transparent; }
+:root[data-style="carbon"] .btn.danger:hover:not(:disabled) { background: var(--err); border-color: var(--err); color: #fff; }
+:root[data-style="carbon"] .btn.danger-solid { background: #da1e28; border-color: #da1e28; color: #fff; }
+:root[data-style="carbon"] .btn.danger-solid:hover:not(:disabled) { background: #b81921; border-color: #b81921; }
+/* Disabled ditulis SETELAH semua varian (spesifisitas sama) agar warna ghost/danger tidak menimpanya.
+   Sekunder/tersier/ghost: teks text-disabled; primer & danger-solid: latar button-disabled. */
+:root[data-style="carbon"] .btn:disabled,
+:root[data-style="carbon"] .btn.ghost:disabled { opacity: 1; cursor: not-allowed; color: var(--text-disabled); border-color: var(--btn-disabled); background: transparent; }
+:root[data-style="carbon"] .btn.ghost:disabled { border-color: transparent; }
+:root[data-style="carbon"] .btn.primary:disabled,
+:root[data-style="carbon"] .btn.danger-solid:disabled { background: var(--btn-disabled); border-color: var(--btn-disabled); color: var(--text-disabled); }
+:root[data-style="carbon"] .btn:disabled svg { opacity: .7; }
+:root[data-style="carbon"] .icon-btn { border-radius: 0; color: var(--fg-2); }
+:root[data-style="carbon"] .icon-btn:hover { background: var(--surface-2); }
+
+/* Field: latar abu, garis bawah, tanpa sudut membulat; fokus = garis biru 2px di dalam */
+:root[data-style="carbon"] .field input,
+:root[data-style="carbon"] .field textarea,
+:root[data-style="carbon"] .field select,
+:root[data-style="carbon"] .path-row input,
+:root[data-style="carbon"] .cm-form textarea,
+:root[data-style="carbon"] .cm-edit textarea,
+:root[data-style="carbon"] .cm-question textarea,
+:root[data-style="carbon"] .cm-page-field input {
+  background: var(--field); border: 0; border-bottom: 1px solid var(--border-strong); border-radius: 0;
+}
+:root[data-style="carbon"] .field input:focus,
+:root[data-style="carbon"] .field textarea:focus,
+:root[data-style="carbon"] .field select:focus,
+:root[data-style="carbon"] .path-row input:focus,
+:root[data-style="carbon"] .cm-form textarea:focus,
+:root[data-style="carbon"] .cm-edit textarea:focus,
+:root[data-style="carbon"] .cm-question textarea:focus,
+:root[data-style="carbon"] .cm-page-field input:focus {
+  box-shadow: none; outline: 2px solid var(--focus); outline-offset: -2px; border-bottom-color: transparent;
+}
+:root[data-style="carbon"] .field > span, :root[data-style="carbon"] .field > label { font-weight: 400; font-size: 12px; letter-spacing: .32px; color: var(--fg-2); }
+:root[data-style="carbon"] .search { background: var(--field); border: 0; border-bottom: 1px solid var(--border-strong); border-radius: 0; height: 40px; }
+:root[data-style="carbon"] .search:focus-within { box-shadow: none; outline: 2px solid var(--focus); outline-offset: -2px; border-bottom-color: transparent; }
+:root[data-style="carbon"] input[type="checkbox"], :root[data-style="carbon"] input[type="radio"] { accent-color: var(--fg); }
+
+/* Sidebar & daftar: item terpilih = latar abu + garis kiri biru (side-nav Carbon) */
+:root[data-style="carbon"] .ws-item { border-radius: 0; }
+:root[data-style="carbon"] .ws-item[aria-current="true"] { background: var(--surface-3); }
+:root[data-style="carbon"] .ws-item[aria-current="true"]::before { left: 0; top: 0; bottom: 0; width: 4px; border-radius: 0; background: #0f62fe; }
+:root[data-style="carbon"] .ws-filter button { border-radius: 0; font-weight: 400; }
+:root[data-style="carbon"] .ws-filter button[aria-pressed="true"] { background: var(--surface-3); color: var(--fg); box-shadow: inset 0 -2px 0 #0f62fe; }
+:root[data-style="carbon"] .side-edge i { border-radius: 0; }
+
+/* Monogram & label: persegi, tag Carbon tetap membulat penuh */
+:root[data-style="carbon"] .mono-av, :root[data-style="carbon"] .detail-head .mono-av, :root[data-style="carbon"] .mono-av.sm { border-radius: 0; background: hsl(var(--h) 70% 45%); }
+:root[data-style="carbon"] .tag, :root[data-style="carbon"] .kind-tag, :root[data-style="carbon"] .type-tag { border-radius: 24px; }
+:root[data-style="carbon"] .tag { background: var(--surface-3); color: var(--fg); font-weight: 400; }
+:root[data-style="carbon"] .spec-ops .m { border-radius: 0; }
+:root[data-style="carbon"] .agent-logo, :root[data-style="carbon"] .ws-home .home-ic, :root[data-style="carbon"] #cmd-list li .ic { border-radius: 0; }
+
+/* Segmented control → content switcher Carbon */
+:root[data-style="carbon"] .seg { border-radius: 0; padding: 0; gap: 0; background: transparent; border: 1px solid var(--border-strong); }
+:root[data-style="carbon"] .seg button { border-radius: 0; font-weight: 400; color: var(--fg-2); }
+:root[data-style="carbon"] .seg button + button { border-left: 1px solid var(--border-strong); }
+:root[data-style="carbon"] .seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); box-shadow: none; }
+
+/* Kartu, dialog, callout, toast */
+:root[data-style="carbon"] .h-card { border-radius: 0; border-color: transparent; }
+:root[data-style="carbon"] .h-card:hover, :root[data-style="carbon"] .h-card:focus-visible { background: var(--surface-2); transform: none; box-shadow: none; }
+:root[data-style="carbon"] dialog { border: 0; border-radius: 0; }
+:root[data-style="carbon"] dialog[open] { animation: none; }
+:root[data-style="carbon"] dialog::backdrop { background: rgb(22 22 22 / .5); backdrop-filter: none; }
+:root[data-style="carbon"] .callout { border: 0; border-left: 3px solid; border-radius: 0; color: var(--fg); }
+:root[data-style="carbon"] .callout.err { border-left-color: var(--err); }
+:root[data-style="carbon"] .callout.warn { border-left-color: var(--warn); color: var(--fg); }
+:root[data-style="carbon"] .callout.info { border-left-color: var(--info); background: color-mix(in oklab, var(--info) 10%, var(--surface)); }
+:root[data-style="carbon"] .upd-bar { border-radius: 0; border: 0; border-left: 3px solid var(--info); }
+:root[data-style="carbon"] .toast { border-radius: 0; background: #393939; color: #f4f4f4; border-left: 3px solid var(--ok); }
+:root[data-style="carbon"] .toast.err { background: #393939; border-left-color: #fa4d56; border-radius: 0; }
+:root[data-style="carbon"] .toast i { display: none; }
+
+/* Footer sidebar: .btn Carbon (padding 16px) lebih spesifik dari .ws-side-foot .btn → kembalikan padding sempit,
+   tombol boleh menyusut (teks terpotong …) agar ikon di kanan tidak terdorong keluar sidebar */
+:root[data-style="carbon"] .ws-side-foot { gap: 2px; }
+:root[data-style="carbon"] .ws-side-foot .btn { padding: 0 12px; min-width: 0; flex: 0 1 auto; }
+:root[data-style="carbon"] .ws-side-foot .btn.primary { flex: 1 0 auto; justify-content: flex-start; }
+:root[data-style="carbon"] .ws-side-foot .btn > span, :root[data-style="carbon"] .ws-side-foot #btn-add { overflow: hidden; text-overflow: ellipsis; }
+:root[data-style="carbon"] .ws-side-foot .icon-btn { width: 32px; height: 40px; }
+/* Ukuran tombol per konteks lain yang juga tertimpa .btn Carbon */
+:root[data-style="carbon"] .spec-props .btn.sm { padding: 0 6px; }
+:root[data-style="carbon"] .pair-card .btn { justify-content: center; height: 48px; padding: 12px; font-size: 15px; }
+
+/* Tombol agent (gradasi) → tombol primer datar */
+:root[data-style="carbon"] .agent-split { border-radius: 0; background: #0f62fe; box-shadow: none; }
+:root[data-style="carbon"] .agent-split-main { border-radius: 0; }
+:root[data-style="carbon"] .agent-split > * { border-radius: 0 !important; }
+:root[data-style="carbon"] .agent-split-main:not(:disabled):hover, :root[data-style="carbon"] .agent-split-pick:hover { background: #0050e6; }
+:root[data-style="carbon"] .agent-split-main:not(:disabled):active { transform: none; background: #002d9c; }
+/* Idle (tidak ada komentar menunggu): "Kerjakan" disabled ala Carbon; pemilih agent tetap aktif (tombol sekunder bergaris) */
+:root[data-style="carbon"] .agent-split.idle { background: transparent; }
+:root[data-style="carbon"] .agent-split.idle .agent-split-main:disabled { opacity: 1; cursor: not-allowed; background: var(--btn-disabled); color: var(--text-disabled); }
+:root[data-style="carbon"] .agent-split.idle .agent-split-pick { background: var(--surface); color: var(--fg); box-shadow: inset 0 0 0 1px var(--border-strong); border-left: 0 !important; }
+:root[data-style="carbon"] .agent-split.idle .agent-split-pick:hover { background: var(--surface-2); }
+:root[data-style="carbon"] .agent-split-pick .agent-logo { box-shadow: none; }
+/* Bar agent: latar lapisan biasa + garis kiri biru (bukan blok abu bergaris penuh) */
+:root[data-style="carbon"] .agent-bar { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 0; }
+
+/* Mention project: tag Carbon (membulat penuh) + daftar saran bergaya menu Carbon */
+:root[data-style="carbon"] .mention { border-radius: 24px; padding: 0 8px; font-weight: 400; background: color-mix(in oklab, #0f62fe 18%, transparent); color: var(--accent-ink); }
+:root[data-style="carbon"] .mention:hover { background: color-mix(in oklab, #0f62fe 30%, transparent); }
+:root[data-style="carbon"] .mention[data-kind="api-spec"] { background: color-mix(in oklab, var(--ok) 20%, transparent); color: color-mix(in oklab, var(--ok) 70%, var(--fg)); }
+:root[data-style="carbon"] .mention-pop { border-radius: 0; border: 0; padding: 0; box-shadow: var(--shadow); }
+:root[data-style="carbon"] .mention-opt { border-radius: 0; padding: 8px 12px; }
+:root[data-style="carbon"] .mention-opt[aria-selected="true"], :root[data-style="carbon"] .mention-opt:hover { background: var(--surface-2); box-shadow: inset 2px 0 0 #0f62fe; }
+:root[data-style="carbon"] .mention-head { padding: 8px 12px 4px; font-weight: 400; letter-spacing: .32px; }

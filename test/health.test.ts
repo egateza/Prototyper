@@ -61,9 +61,25 @@ describe('HTTP API dasar', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('<title>Prototyper</title>');
     expect(res.body).toContain('id="side-list"'); // layout Workspace
-    for (const asset of ['/app.js', '/style.css']) {
+    for (const asset of ['/app.js', '/style.css', '/carbon.css']) {
       expect((await app.inject({ method: 'GET', url: asset })).statusCode).toBe(200);
     }
+  });
+
+  it('gaya IBM Carbon: dimuat setelah style.css dan semua aturannya hanya aktif dengan data-style="carbon"', async () => {
+    const html = (await app.inject({ method: 'GET', url: '/' })).body;
+    const iStyle = html.indexOf('href="/style.css"');
+    const iCarbon = html.indexOf('href="/carbon.css"');
+    expect(iStyle).toBeGreaterThan(-1);
+    expect(iCarbon).toBeGreaterThan(iStyle);
+    expect(html).toContain('id="dlg-theme"');
+    const css = (await app.inject({ method: 'GET', url: '/carbon.css' })).body
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/@media[^{]*\{/g, '');
+    // Setiap selector (dipisah koma) harus diawali :root[data-style="carbon"] agar gaya default tidak tersentuh.
+    const selectors = [...css.matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1]!.split(',').map((s) => s.trim())).filter(Boolean);
+    expect(selectors.length).toBeGreaterThan(20);
+    for (const s of selectors) expect(s, s).toMatch(/^:root\[data-style="carbon"\]/);
   });
 
   it('shutdown tanpa handler = 501', async () => {

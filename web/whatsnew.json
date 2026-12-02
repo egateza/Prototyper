@@ -2,6 +2,28 @@
   "releasesUrl": "https://github.com/egateza/Prototyper/releases",
   "releases": [
     {
+      "version": "0.6.0",
+      "date": "2026-12-02",
+      "title": "Gaya IBM Carbon & mention project di komentar",
+      "items": [
+        "**Gaya IBM Carbon.** Web UI kini punya dua gaya: *Default* dan *IBM Carbon*. Pilih lewat tombol tema di bawah sidebar (dialog **Tampilan**, lengkap dengan pratinjau) atau palet perintah. Mode terang/gelap/otomatis berlaku untuk kedua gaya, dan pilihan disimpan di browser ini.",
+        "**Mention project di komentar.** Ketik `@` di kotak komentar, balasan, atau edit untuk menyebut prototype, desain sistem, atau API Spec lain, mis. *buat seperti halaman login di @kasir*. Mention tampil sebagai tautan ke project tersebut.",
+        "Project yang di-mention menjadi **referensi untuk agent**: agent mendapat path-nya dan boleh membaca file di sana (Claude Code lewat `--add-dir`), tetapi tidak mengubahnya. Field `mentions` juga muncul di `prototyper comments --json` dan `comments context`.",
+        "Di gaya Carbon, tombol yang tidak aktif (mis. **Work on it** saat tidak ada komentar menunggu atau saat agent sedang bekerja) kini jelas tampil disabled."
+      ],
+      "translations": {
+        "en": {
+          "title": "IBM Carbon style & project mentions in comments",
+          "items": [
+            "**IBM Carbon style.** The Web UI now has two styles: *Default* and *IBM Carbon*. Choose one with the theme button at the bottom of the sidebar (the **Appearance** dialog, with previews) or the command palette. Light/dark/automatic mode applies to both styles, and your choice is saved in this browser.",
+            "**Project mentions in comments.** Type `@` in a comment, reply, or edit box to mention another prototype, design system, or API Spec, e.g. *make it like the login page in @kasir*. Mentions appear as links to that project.",
+            "Mentioned projects become a **reference for the agent**: the agent gets their path and may read files there (Claude Code via `--add-dir`) but does not change them. The `mentions` field also appears in `prototyper comments --json` and `comments context`.",
+            "In the Carbon style, inactive buttons (e.g. **Work on it** when no comment is waiting or while the agent is working) now clearly look disabled."
+          ]
+        }
+      }
+    },
+    {
       "version": "0.5.0",
       "date": "2026-11-30",
       "title": "API Spec: kontrak API bersama dengan mock",

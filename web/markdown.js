@@ -1,7 +1,8 @@
 // Renderer Markdown kecil untuk teks komentar & balasan (agent seperti Claude menulis GFM).
 // Aman: seluruh teks di-escape dulu, HTML mentah tidak pernah dirender, dan tautan hanya http(s).
 // Yang didukung: paragraf (baris baru = <br>), judul, daftar (- * + / 1.), kutipan, garis,
-// blok kode ```, tabel GFM, `kode`, **tebal**, *miring*, ~~coret~~, [teks](https://…).
+// blok kode ```, tabel GFM, `kode`, **tebal**, *miring*, ~~coret~~, [teks](https://…), dan mention
+// project `@id` (hanya id yang dikenali resolver; lihat setMentionResolver).
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -12,6 +13,12 @@ const LIST = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
 const HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** Sama dengan MENTION_RE di src/core/mentions.ts: bukan email (a@b) / path (x/@y). */
+const MENTION = /(^|[^\w@/.-])@([a-z0-9][a-z0-9-]{1,62})(?![\w-])/g;
+/** id → { name, kind } | null. Diisi Web UI (daftar prototype); tanpa resolver, @id tetap teks biasa. */
+let mentionResolver = null;
+export function setMentionResolver(fn) { mentionResolver = typeof fn === 'function' ? fn : null; }
 
 /** Format dalam satu baris. Kode inline diamankan dulu agar isinya tidak ikut diformat. */
 export function renderInline(text) {
@@ -25,6 +32,14 @@ export function renderInline(text) {
     if (!/^(https?:\/\/|\/|#)/i.test(raw)) return m;
     return hold(`<a href="${esc(raw)}" target="_blank" rel="noopener">${label}</a>`);
   });
+  if (mentionResolver) {
+    s = s.replace(MENTION, (m, pre, id) => {
+      const r = mentionResolver(id);
+      if (!r) return m;
+      const kind = r.kind ? ` data-kind="${esc(r.kind)}"` : '';
+      return `${pre}${hold(`<a class="mention" href="#${esc(id)}" title="${esc(r.name ?? id)}"${kind}>@${esc(id)}</a>`)}`;
+    });
+  }
   s = s
     .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>')
     .replace(/__(?=\S)([\s\S]*?\S)__(?![\w])/g, '<strong>$1</strong>')

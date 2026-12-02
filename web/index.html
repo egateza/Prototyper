@@ -7,10 +7,12 @@
   <script>
     // Terapkan tema sebelum render agar tidak berkedip.
     try { const t = localStorage.getItem('prototyper:theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
+    try { if (localStorage.getItem('prototyper:style') === 'carbon') document.documentElement.dataset.style = 'carbon'; } catch {}
     try { if (localStorage.getItem('prototyper:sidebar') === 'auto') document.documentElement.dataset.side = 'auto'; } catch {}
   </script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/carbon.css">
 </head>
 <body>
   <div class="ws" id="ws">
@@ -427,6 +429,30 @@
         <button type="button" class="icon-btn" data-close aria-label="Tutup" data-i18n-aria-label="close">✕</button>
       </div>
       <div class="lang-list" id="lang-list"></div>
+      <div class="dlg-foot">
+        <button type="button" class="btn primary" data-close data-i18n="close">Tutup</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Tampilan: gaya (Default / IBM Carbon) + mode warna -->
+  <dialog id="dlg-theme" class="small">
+    <form method="dialog">
+      <div class="dlg-head">
+        <div>
+          <h2 data-i18n="appearanceTitle">Tampilan</h2>
+          <p class="muted" data-i18n="appearanceSub">Hanya untuk Web UI di browser ini.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close aria-label="Tutup" data-i18n-aria-label="close">✕</button>
+      </div>
+      <div class="appear-sec">
+        <div class="appear-label" id="appear-style-label" data-i18n="appearanceStyle">Gaya</div>
+        <div class="appear-styles" id="style-list" role="radiogroup" aria-labelledby="appear-style-label"></div>
+      </div>
+      <div class="appear-sec">
+        <div class="appear-label" id="appear-mode-label" data-i18n="appearanceMode">Mode warna</div>
+        <div class="seg appear-modes" id="mode-list" role="group" aria-labelledby="appear-mode-label"></div>
+      </div>
       <div class="dlg-foot">
         <button type="button" class="btn primary" data-close data-i18n="close">Tutup</button>
       </div>
