@@ -52,6 +52,7 @@ const t = defineMessages({
     idBody: 'Body harus berisi { "id": "<id-prototype>" }',
     badTemplate: 'template harus salah satu dari: {choices}',
     htmlString: 'html harus berupa string',
+    tagsArray: 'tags harus berupa array string',
     manifestBody: 'Body harus berisi { "manifest": { … } }',
     stopBeforeRename: 'Hentikan "{id}" dulu sebelum mengganti id-nya',
     manifestInvalidSync: 'Manifest "{id}" tidak valid; perbaiki dulu sebelum sinkron',
@@ -73,6 +74,7 @@ const t = defineMessages({
     idBody: 'Body must contain { "id": "<prototype-id>" }',
     badTemplate: 'template must be one of: {choices}',
     htmlString: 'html must be a string',
+    tagsArray: 'tags must be an array of strings',
     manifestBody: 'Body must contain { "manifest": { … } }',
     stopBeforeRename: 'Stop "{id}" before changing its id',
     manifestInvalidSync: 'Manifest "{id}" is invalid; fix it before syncing',
@@ -198,7 +200,7 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
   // Buat prototype baru dari template (opsional: impor HTML), daftarkan, lalu install bila diminta.
   app.post<{
     Body: {
-      id?: unknown; name?: unknown; description?: unknown; template?: unknown;
+      id?: unknown; name?: unknown; description?: unknown; tags?: unknown; template?: unknown;
       dir?: unknown; html?: unknown; install?: unknown; designSystem?: unknown; apiSpec?: unknown;
     } | null;
   }>('/prototypes/new', { bodyLimit: NEW_BODY_LIMIT }, async (req, reply): Promise<NewPrototypeResponse> => {
@@ -209,6 +211,10 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
       throw new AppError('BAD_REQUEST', t('badTemplate', { choices: TEMPLATES.join(', ') }));
     }
     if (b.html !== undefined && typeof b.html !== 'string') throw new AppError('BAD_REQUEST', t('htmlString'));
+    if (b.tags !== undefined && (!Array.isArray(b.tags) || b.tags.some((x) => typeof x !== 'string'))) {
+      throw new AppError('BAD_REQUEST', t('tagsArray'));
+    }
+    const tags = (b.tags ?? []) as string[];
     const name = str(b.name);
     const description = str(b.description);
     const dir = str(b.dir);
@@ -222,6 +228,7 @@ export const prototypeRoutes: FastifyPluginAsync<{ ctx: RouteContext }> = async 
       ...(isTemplate(b.template) ? { template: b.template } : {}),
       ...(name ? { name } : {}),
       ...(description ? { description } : {}),
+      ...(tags.length ? { tags } : {}),
       ...(dir ? { dir } : {}),
       ...(typeof b.html === 'string' ? { html: b.html } : {}),
       ...(designSystem ? { designSystem } : {}),

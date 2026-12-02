@@ -110,6 +110,10 @@
   box-shadow: none; outline: 2px solid var(--focus); outline-offset: -2px; border-bottom-color: transparent;
 }
 :root[data-style="carbon"] .field > span, :root[data-style="carbon"] .field > label { font-weight: 400; font-size: 12px; letter-spacing: .32px; color: var(--fg-2); }
+:root[data-style="carbon"] .tag-input { background: var(--field); border: 0; border-bottom: 1px solid var(--border-strong); border-radius: 0; }
+:root[data-style="carbon"] .tag-input:focus-within { box-shadow: none; outline: 2px solid var(--focus); outline-offset: -2px; border-bottom-color: transparent; }
+:root[data-style="carbon"] .field .tag-input input,
+:root[data-style="carbon"] .field .tag-input input:focus { background: none; border: 0; outline: 0; }
 :root[data-style="carbon"] .search { background: var(--field); border: 0; border-bottom: 1px solid var(--border-strong); border-radius: 0; height: 40px; }
 :root[data-style="carbon"] .search:focus-within { box-shadow: none; outline: 2px solid var(--focus); outline-offset: -2px; border-bottom-color: transparent; }
 :root[data-style="carbon"] input[type="checkbox"], :root[data-style="carbon"] input[type="radio"] { accent-color: var(--fg); }
@@ -184,3 +188,123 @@
 :root[data-style="carbon"] .mention-opt { border-radius: 0; padding: 8px 12px; }
 :root[data-style="carbon"] .mention-opt[aria-selected="true"], :root[data-style="carbon"] .mention-opt:hover { background: var(--surface-2); box-shadow: inset 2px 0 0 #0f62fe; }
 :root[data-style="carbon"] .mention-head { padding: 8px 12px 4px; font-weight: 400; letter-spacing: .32px; }
+
+/* ---------- Dropdown & menu (Carbon Dropdown / Select / Overflow menu) ----------
+   Daftar menu rapat ke tepi (tanpa padding luar), sudut siku, bayangan Carbon, item 40px dengan padding 0 16px,
+   teks text-secondary → text-primary saat disorot, item terpilih = layer-selected + centang,
+   pembatas garis penuh border-subtle, item berbahaya merah (latar merah + teks putih saat disorot). */
+:root[data-style="carbon"] {
+  --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23161616' d='M8 11 3 6l.7-.7L8 9.6l4.3-4.3.7.7z'/%3E%3C/svg%3E");
+  --layer-hover: #e8e8e8; --layer-selected: #e0e0e0; --text-on-danger: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-style="carbon"]:not([data-theme="light"]) {
+    --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23f4f4f4' d='M8 11 3 6l.7-.7L8 9.6l4.3-4.3.7.7z'/%3E%3C/svg%3E");
+    --layer-hover: #333333; --layer-selected: #393939;
+  }
+}
+:root[data-style="carbon"][data-theme="dark"] {
+  --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23f4f4f4' d='M8 11 3 6l.7-.7L8 9.6l4.3-4.3.7.7z'/%3E%3C/svg%3E");
+  --layer-hover: #333333; --layer-selected: #393939;
+}
+
+/* Dropdown (pengganti <select>, web/select.js) = Carbon Dropdown:
+   kolom 40px berlatar field + garis bawah, teks 16px dari kiri, chevron 16px di kanan; daftar menempel di bawah
+   kolom selebar kolom, tanpa sudut/padding, item 40px dengan garis pemisah di dalam (inset 16px),
+   sorot = layer-hover, terpilih = layer-selected + centang. */
+:root[data-style="carbon"] .sel-btn {
+  height: 40px; padding: 0 16px; gap: 16px; border: 0; border-bottom: 1px solid var(--border-strong); border-radius: 0;
+  background: var(--field); color: var(--fg); font-size: 14px; letter-spacing: .16px;
+}
+:root[data-style="carbon"] .sel-btn:hover { background: var(--layer-hover); }
+:root[data-style="carbon"] .sel-btn:focus-visible, :root[data-style="carbon"] .sel-btn.open { box-shadow: none; outline: 2px solid var(--focus); outline-offset: -2px; border-bottom-color: transparent; }
+:root[data-style="carbon"] .sel-btn:disabled { opacity: 1; color: var(--text-disabled); border-bottom-color: transparent; }
+:root[data-style="carbon"] .sel-chev { color: var(--fg); transition: transform .11s; }
+:root[data-style="carbon"] .sel-pop { margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--field); box-shadow: var(--shadow-lg); }
+:root[data-style="carbon"] .sel-pop.up { margin: 0; transform: none; }
+:root[data-style="carbon"] .sel-opt { position: relative; height: 40px; padding: 0 16px; border-radius: 0; color: var(--fg-2); font-size: 14px; letter-spacing: .16px; }
+:root[data-style="carbon"] .sel-opt + .sel-opt::before { content: ""; position: absolute; top: 0; left: 16px; right: 16px; border-top: 1px solid var(--border); }
+:root[data-style="carbon"] .sel-opt.active, :root[data-style="carbon"] .sel-opt.on { color: var(--fg); }
+:root[data-style="carbon"] .sel-opt.active { background: var(--layer-hover); }
+:root[data-style="carbon"] .sel-opt.on { background: var(--layer-selected); font-weight: 400; }
+:root[data-style="carbon"] .sel-opt.on.active { background: color-mix(in oklab, var(--layer-selected) 70%, var(--fg) 8%); }
+/* garis pemisah hilang di sekitar item yang disorot/terpilih */
+:root[data-style="carbon"] .sel-opt.active::before, :root[data-style="carbon"] .sel-opt.on::before,
+:root[data-style="carbon"] .sel-opt.active + .sel-opt::before, :root[data-style="carbon"] .sel-opt.on + .sel-opt::before { border-top-color: transparent; }
+:root[data-style="carbon"] .sel-check { color: var(--fg); }
+/* Input file: tombol "Pilih file" = tombol tersier Carbon kecil */
+:root[data-style="carbon"] .field input[type="file"] { padding: 4px 16px 4px 4px; height: 40px; font-family: var(--font); font-size: 14px; }
+:root[data-style="carbon"] .field input[type="file"]::file-selector-button {
+  height: 32px; margin-right: 12px; padding: 0 16px; border: 1px solid var(--accent); border-radius: 0; background: transparent;
+  color: var(--accent-ink); font: inherit; letter-spacing: .16px; cursor: pointer;
+}
+:root[data-style="carbon"] .field input[type="file"]::file-selector-button:hover { background: var(--accent); color: #fff; }
+
+/* Kerangka daftar menu */
+:root[data-style="carbon"] .agent-menu,
+:root[data-style="carbon"] .cm-tab-menu {
+  padding: 0; gap: 0; border: 0; border-radius: 0; background: var(--surface); box-shadow: var(--shadow-lg); animation: none;
+}
+:root[data-style="carbon"] .agent-menu { top: 100%; }
+:root[data-style="carbon"] .cm-tab-menu { top: 100%; }
+/* Judul kelompok: label-01 (12px, biasa) */
+:root[data-style="carbon"] .agent-menu-title,
+:root[data-style="carbon"] .cm-menu-head { padding: 12px 16px 8px; font-size: 12px; font-weight: 400; letter-spacing: .32px; text-transform: none; color: var(--muted); }
+
+/* Item menu: rata penuh, 40px (item dua baris di menu agent dibiarkan lebih tinggi) */
+:root[data-style="carbon"] .agent-opt,
+:root[data-style="carbon"] .agent-menu-foot,
+:root[data-style="carbon"] .cm-menu-item {
+  min-height: 40px; padding: 0 16px; margin: 0; border: 0; border-radius: 0; gap: 12px;
+  color: var(--fg-2); font-size: 14px; letter-spacing: .16px; background: transparent;
+}
+:root[data-style="carbon"] .agent-opt { padding-block: 8px; }
+:root[data-style="carbon"] .cm-menu-row { border-radius: 0; }
+:root[data-style="carbon"] .cm-menu-row .cm-menu-item { padding-right: 8px; }
+:root[data-style="carbon"] .cm-menu-row .cm-tab-x { width: 32px; height: 32px; margin-right: 4px; border-radius: 0; }
+:root[data-style="carbon"] .agent-opt:hover, :root[data-style="carbon"] .agent-menu-foot:hover,
+:root[data-style="carbon"] .cm-menu-item:hover, :root[data-style="carbon"] .cm-card-menu .cm-menu-item:hover,
+:root[data-style="carbon"] .cm-menu-list:hover, :root[data-style="carbon"] .cm-menu-cmd:hover,
+:root[data-style="carbon"] .cm-menu-row:hover, :root[data-style="carbon"] .cm-menu-row:focus-within {
+  background: var(--layer-hover); color: var(--fg);
+}
+:root[data-style="carbon"] .cm-menu-row:hover .cm-menu-item { background: transparent; }
+:root[data-style="carbon"] .agent-opt:focus-visible, :root[data-style="carbon"] .agent-menu-foot:focus-visible,
+:root[data-style="carbon"] .cm-menu-item:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: -2px; background: var(--layer-hover); color: var(--fg);
+}
+/* Terpilih: layer-selected + centang di kanan (tanpa garis aksen) */
+:root[data-style="carbon"] .agent-opt[aria-selected="true"],
+:root[data-style="carbon"] .cm-menu-row.on, :root[data-style="carbon"] .cm-menu-list.on { background: var(--layer-selected); color: var(--fg); }
+:root[data-style="carbon"] .cm-menu-row.on .cm-menu-item::after,
+:root[data-style="carbon"] .cm-menu-list.on::after {
+  content: ""; flex: none; width: 16px; height: 16px; margin-left: auto;
+  background: currentColor; -webkit-mask: var(--check) no-repeat center / 16px; mask: var(--check) no-repeat center / 16px;
+}
+:root[data-style="carbon"] { --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.5 12 2 7.5l.7-.7 3.8 3.8 6.8-6.8.7.7z'/%3E%3C/svg%3E"); }
+:root[data-style="carbon"] .cm-menu-row.on .cm-menu-item .cm-page { display: none; }
+:root[data-style="carbon"] .agent-opt-check { color: var(--fg); font-weight: 400; }
+:root[data-style="carbon"] .agent-opt .agent-logo { border-radius: 0; }
+:root[data-style="carbon"] .cm-menu-item code { font-weight: 400; }
+:root[data-style="carbon"] .cm-menu-ic { color: currentColor; }
+
+/* Pembatas garis penuh; footer menu agent = item biasa dengan garis di atas */
+:root[data-style="carbon"] .cm-menu-sep { margin: 0; background: var(--border); }
+:root[data-style="carbon"] .agent-menu-foot { margin-top: 0; border-top: 1px solid var(--border); }
+
+/* Item berbahaya: teks merah; disorot = latar merah, teks putih */
+:root[data-style="carbon"] .cm-menu-item.danger, :root[data-style="carbon"] .cm-menu-item.danger .cm-menu-ic { color: var(--err); }
+:root[data-style="carbon"] .cm-menu-item.danger:hover, :root[data-style="carbon"] .cm-card-menu .cm-menu-item.danger:hover,
+:root[data-style="carbon"] .cm-menu-item.danger:focus-visible { background: #da1e28; color: var(--text-on-danger); }
+:root[data-style="carbon"] .cm-menu-item.danger:hover .cm-menu-ic, :root[data-style="carbon"] .cm-menu-item.danger:focus-visible .cm-menu-ic { color: var(--text-on-danger); }
+:root[data-style="carbon"] .cm-menu-item[disabled] { opacity: 1; color: var(--text-disabled); background: transparent; }
+
+/* Pemicu menu: tombol ikon ghost (tanpa garis), terbuka = layer-selected */
+:root[data-style="carbon"] .cm-tab-more { height: 32px; margin-bottom: 0; padding: 0 8px 0 12px; border: 0; border-radius: 0; background: transparent; color: var(--fg-2); font-weight: 400; }
+:root[data-style="carbon"] .cm-tab-more:hover { background: var(--layer-hover); color: var(--fg); }
+:root[data-style="carbon"] .cm-tab-more[aria-expanded="true"] { background: var(--layer-selected); color: var(--fg); }
+:root[data-style="carbon"] .cm-kebab { width: 32px; height: 32px; margin: -8px -8px -8px 0; }
+:root[data-style="carbon"] .cm-kebab[aria-expanded="true"] { background: var(--layer-selected); opacity: 1; }
+
+/* Tab percakapan */
+:root[data-style="carbon"] .cm-tab-wrap, :root[data-style="carbon"] .cm-tab-list, :root[data-style="carbon"] .cm-tab-x { border-radius: 0; }

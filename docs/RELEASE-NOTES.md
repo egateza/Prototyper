@@ -1,4 +1,15 @@
-## Yang baru di 0.6.0
+## Yang baru di 0.7.0
+
+- **Komentar sebagai tab.** Tab **Daftar** berisi ringkasan satu baris tiap komentar; klik komentar (atau pin-nya di pratinjau) membukanya di tab sendiri yang hanya berisi percakapan itu. Kotak tulis membalas komentar di tab aktif (di tab Daftar: komentar baru), komentar baru langsung dibuka di tabnya, dan tab memberi tanda pesan baru dari agent, sedang dikerjakan, atau menunggu Anda. Tab yang terbuka dan posisi gulirnya disimpan per prototype di `localStorage` (`prototyper:cm-tabs:<id>`). Tutup tab dengan ✕, klik tengah, atau Delete; tab komentar yang dihapus ikut tertutup. Mode "Ciutkan/Bentangkan semua" dihapus.
+- **Dropdown tab** (tombol **⌄ n**) muncul bila ada 4 tab atau lebih, atau bar tab meluber: daftar semua tab (pilih/tutup), **Tutup tab lain**, **Tutup semua tab**.
+- **Menu ⋮ di kartu komentar** (tab Daftar): **Kerjakan** (bila menunggu agent), **Buka di tab**, **Edit komentar**, **Selesai**/**Buka lagi**, **Hapus komentar**, dengan aturan yang sama seperti tombol di percakapan (edit/hapus hanya sebelum ditanggapi agent).
+- **Daftar komentar bertahap:** 10 komentar pertama, lalu **Tampilkan lagi** menambah 10 berikutnya; kembali ke 10 saat filter atau prototype berganti.
+- **Deskripsi & tags di dialog Baru.** Tags diketik sebagai chip: Tab/Enter/koma menambah tag, Backspace menghapus yang terakhir, saran dari tag prototype lain. Tag dirapikan (tanpa `#`, spasi → `-`, tanpa duplikat, maks. 20 tag × 40 karakter). API: `tags` (array string) di `POST /api/prototypes/new`; CLI: `prototyper new <id> --tag <tag>` (boleh diulang atau dipisah koma).
+- **Gaya Carbon:** `<select>` di dialog diganti dropdown buatan sendiri (`web/select.js`) sehingga daftar pilihan yang terbuka juga bergaya Carbon (di gaya Default mengikuti menu lain); menu agent, menu tab, dan menu ⋮ mengikuti pola menu Carbon; tombol pilih file bergaya tombol tersier; kolom tags seragam dengan kolom lain.
+
+Pembaruan ke 0.7.0 mengubah kode server, jadi Prototyper dimulai ulang sekali.
+
+## 0.6.0
 
 - **Gaya IBM Carbon** untuk Web UI, di samping gaya *Default* yang tetap ada. Dipilih di dialog **Tampilan** (tombol tema di bawah sidebar, atau palet perintah: *Tampilan*, *Gaya: pakai IBM Carbon*); disimpan per browser di `localStorage` (`prototyper:style`). Mode terang/gelap/otomatis tetap terpisah dan berlaku untuk kedua gaya (Carbon g10 / g100). Gaya ini ada di `web/carbon.css` dan hanya aktif dengan `<html data-style="carbon">`. Font IBM Plex dipakai bila terpasang di sistem.
 - **Perubahan perilaku:** klik tombol tema kini membuka dialog **Tampilan**. Ganti mode sekali klik tetap ada di palet perintah (*Tema: otomatis / terang / gelap*).

@@ -2,11 +2,15 @@
 import { FALLBACK_LOCALE, LOCALES, LOCALE_INFO, SOURCE_LOCALE, applyDom, getLocale, intlTag, register, resolveLocale, setLocale, t } from './i18n.js';
 import messages from './locales/app.js';
 import { markdownToPlain, renderMarkdown, setMentionResolver } from './markdown.js';
+import { addTags, tagSuggestions } from './tags.js';
+import { LIST_PAGE, closeAllTabs, closeOtherTabs, closeTab, emptyTabs, isUnread, markSeen, openTab, pageOf, parseTabs, pruneTabs } from './cmtabs.js';
+import { enhanceSelects } from './select.js';
 
 // Kamus didaftarkan sebelum konstanta berteks di bawah dievaluasi. Bahasa berganti → halaman dimuat ulang,
 // jadi konstanta seperti LABEL cukup dihitung sekali.
 register(messages);
 applyDom();
+enhanceSelects(); // <select> di dialog → dropdown yang bisa diberi gaya (daftar bawaan OS tidak bisa)
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -45,6 +49,8 @@ const ICON = {
   home: svg('M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10', 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'),
   plus: svg('M12 5v14M5 12h14', 'fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"'),
   chev: svg('M6 9l6 6 6-6', 'fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"'),
+  dots: svg('M12 5h.01M12 12h.01M12 19h.01', 'fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"'),
+  list: svg('M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01', 'fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"'),
   pick: svg('M4 4l7 17 2.5-7.5L21 11 4 4Z', 'fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"'),
   panel: svg('M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM15 5v14', 'fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"'),
   globe: svg('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3.5 9h17M3.5 15h17M12 3c-2.5 2.6-3.5 5.6-3.5 9s1 6.4 3.5 9M12 3c2.5 2.6 3.5 5.6 3.5 9s-1 6.4-3.5 9', 'fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"'),
@@ -310,7 +316,7 @@ function renderMain() {
     $('#main').innerHTML = p ? skeleton(p) : placeholderMain(key);
     if (p) connectLog(p.id); else disconnectLog();
     disconnectMock(); mockv.rows = [];
-    cm.id = p ? p.id : null; cm.data = null; cm.replyTo = null; cm.lastHtml = ''; cm.anchor = null; clearFiles();
+    cm.id = p ? p.id : null; cm.data = null; cm.replyTo = null; cm.lastHtml = ''; cm.lastTabs = null; cm.limit = LIST_PAGE; cm.anchor = null; clearFiles();
     if (p) { applyPanel(); watchWsBody(); renderComments(); loadComments(); }
     disconnectAgentLog(); ag.state = null; ag.lastHtml = ''; ag.open = false;
     if (p && EDIT) loadAgent();
@@ -373,18 +379,22 @@ function skeleton(p) {
       <div class="col ws-right">
         <section class="cm-panel sec" data-sec="comments">
           <div class="log-tools sec-head">${secTitle('comments', t('comments'))}<span class="cm-count" id="cm-count"></span><span class="spacer"></span>
-            <button type="button" class="btn sm ghost cm-collapse-all" id="cm-collapse-all" data-act="cm-collapse-all" hidden></button>
             <div class="seg cm-filter" id="cm-filter">
               <button type="button" data-f="open">${t('cmFilterOpen')}</button><button type="button" data-f="resolved">${t('cmFilterResolved')}</button><button type="button" data-f="all">${t('cmFilterAll')}</button>
             </div>
             <button type="button" class="icon-btn panel-btn" id="btn-panel-hide" data-act="toggle-panel"></button></div>
           ${EDIT ? '<div class="agent-bar" id="agent-bar" hidden></div><pre class="log agent-log" id="agent-log" hidden></pre>' : ''}
+          <div class="cm-tabbar" id="cm-tabbar" hidden>
+            <div class="cm-tabs" id="cm-tabs" role="tablist" aria-label="${t('cmTabsLabel')}"></div>
+            <button type="button" class="cm-tab-more" id="cm-tab-more" data-act="cm-tab-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="cm-tab-menu" title="${t('cmTabMenu')}" hidden></button>
+            <div class="cm-tab-menu" id="cm-tab-menu" role="menu" aria-label="${t('cmTabMenu')}" hidden></div>
+          </div>
           <div class="cm-list-wrap">
-            <div class="cm-list" id="cm-list"><p class="muted cm-empty">${t('loading')}</p></div>
+            <div class="cm-list" id="cm-list" role="tabpanel"><p class="muted cm-empty">${t('loading')}</p></div>
+            <div class="cm-tab-menu cm-card-menu" id="cm-card-menu" role="menu" hidden></div>
             <button type="button" class="cm-latest" id="cm-latest" data-act="cm-latest" title="${t('cmLatestTitle')}" hidden>↓ <span>${t('cmLatest')}</span></button>
           </div>
           ${EDIT ? `<form class="cm-form" id="cm-form">
-            <div class="cm-replying" id="cm-replying" hidden><span></span><button type="button" class="btn sm ghost" data-act="cm-cancel-reply">${t('cancel')}</button></div>
             <div class="cm-anchor" id="cm-anchor" hidden><span class="cm-anchor-ic">${ICON.pick}</span><span class="cm-anchor-t"></span><button type="button" class="icon-btn" data-act="cm-clear-anchor" title="${t('cmClearAnchor')}">✕</button></div>
             <div class="cm-files" id="cm-files" hidden></div>
             <textarea id="cm-text" rows="2" placeholder="${t('cmPlaceholder')}"></textarea>
@@ -917,7 +927,7 @@ document.addEventListener('click', (e) => {
     case 'add': return openAdd();
     case 'new': return openNew();
     case 'agent-run': return runAgent();
-    case 'agent-run-one': return runAgent([el.dataset.cid]);
+    case 'agent-run-one': closeCardMenu(); return runAgent([el.dataset.cid]);
     case 'agent-stop': return stopAgent();
     case 'agent-undo': return undoAgent();
     case 'agent-list': return openAgentsDialog();
@@ -929,18 +939,20 @@ document.addEventListener('click', (e) => {
     case 'cm-clear-anchor': return setAnchor(null);
     case 'cm-focus': return focusAnchor(el.dataset.cid);
     case 'cm-latest': return scrollToLatest();
-    case 'cm-toggle': {
-      const c = cm.data?.comments?.find((x) => x.id === el.dataset.cid);
-      return c && setCollapsed([c.id], !isCollapsed(c));
-    }
-    case 'cm-collapse-all': return toggleCollapseAll();
+    case 'cm-open': closeCardMenu(); return selectTab(el.dataset.cid);
+    case 'cm-more': return showMoreComments();
+    case 'cm-tab': if (el.closest('#cm-tab-menu')) toggleTabMenu(false); return selectTab(el.dataset.cid || null);
+    case 'cm-tab-close': return closeCommentTab(el.dataset.cid);
+    case 'cm-tab-menu': return toggleTabMenu();
+    case 'cm-card-menu': return toggleCardMenu(el.dataset.cid);
+    case 'cm-card-edit': closeCardMenu(); selectTab(el.dataset.cid); return startEdit(el.dataset.cid);
+    case 'cm-tab-close-others': toggleTabMenu(false); return applyTabs(closeOtherTabs(tabsState()));
+    case 'cm-tab-close-all': toggleTabMenu(false); return applyTabs(closeAllTabs(tabsState()));
     case 'sec-toggle': return toggleSection(el.dataset.sec);
     case 'toggle-panel': return isMobile() ? setSheet(null) : setPanelHidden(!ui.panelHidden);
-    case 'cm-reply': return startReply(el.dataset.cid);
-    case 'cm-cancel-reply': return startReply(null);
-    case 'cm-resolve': return commentAction('resolve', el.dataset.cid);
-    case 'cm-reopen': return commentAction('reopen', el.dataset.cid);
-    case 'cm-delete': return commentAction('delete', el.dataset.cid);
+    case 'cm-resolve': closeCardMenu(); return commentAction('resolve', el.dataset.cid);
+    case 'cm-reopen': closeCardMenu(); return commentAction('reopen', el.dataset.cid);
+    case 'cm-delete': closeCardMenu(); return commentAction('delete', el.dataset.cid);
     case 'cm-edit': return startEdit(el.dataset.rid ?? el.dataset.cid);
     case 'cm-delete-reply': return deleteReply(el.dataset.cid, el.dataset.rid);
     case 'cm-edit-cancel': return startEdit(null);
@@ -1566,7 +1578,7 @@ function renderHome() {
 // ---------- Komentar ----------
 // Dimuat terpisah dari polling daftar; daftar komentar di-render ulang hanya bila isinya berubah,
 // sedangkan form tulis berada di luar daftar sehingga teks yang sedang diketik tidak hilang.
-const cm = { id: null, data: null, filter: readPref('prototyper:cm-filter', 'open'), replyTo: null, editing: null, tick: 0, lastHtml: '', pages: {}, files: [] };
+const cm = { id: null, data: null, filter: readPref('prototyper:cm-filter', 'open'), replyTo: null, editing: null, tabs: null, tabsFor: null, scroll: {}, lastTabs: null, cardMenu: null, limit: LIST_PAGE, tick: 0, lastHtml: '', pages: {}, files: [] };
 
 async function loadComments() {
   const id = cm.id;
@@ -1649,39 +1661,285 @@ function editFormHtml(cid, rid, text) {
     </form>`;
 }
 
-// ---------- Ciutkan / bentangkan percakapan komentar ----------
-// Pilihan eksplisit pengguna disimpan per prototype; tanpa pilihan: komentar selesai diciutkan,
-// komentar open dibentangkan.
-const collapseKey = (id) => `prototyper:cm-collapsed:${id}`;
-function collapsedMap() {
-  if (cm.collapsedFor !== cm.id) {
-    cm.collapsedFor = cm.id;
-    try { cm.collapsed = JSON.parse(readPref(collapseKey(cm.id), '{}')) || {}; } catch { cm.collapsed = {}; }
+// ---------- Tab percakapan komentar ----------
+// Tab "Daftar" berisi ringkasan satu baris tiap komentar; membuka komentar menambah tab berisi
+// percakapan lengkapnya saja, dan kotak tulis membalas komentar di tab aktif. Tab yang terbuka
+// disimpan per prototype (lihat web/cmtabs.js).
+const tabsKey = (id) => `prototyper:cm-tabs:${id}`;
+function tabsState() {
+  if (cm.tabsFor !== cm.id) {
+    cm.tabsFor = cm.id;
+    cm.tabs = cm.id ? parseTabs(readPref(tabsKey(cm.id), '{}')) : emptyTabs();
+    cm.scroll = {};
   }
-  return cm.collapsed;
+  return cm.tabs;
 }
-function saveCollapsed() {
-  const m = collapsedMap();
-  // Buang id komentar yang sudah tidak ada agar penyimpanan tidak terus membesar.
-  const ids = new Set((cm.data?.comments ?? []).map((c) => c.id));
-  for (const k of Object.keys(m)) if (cm.data?.comments && !ids.has(k)) delete m[k];
-  writePref(collapseKey(cm.id), JSON.stringify(m));
+function setTabs(st) {
+  if (st === cm.tabs) return;
+  cm.tabs = st;
+  if (cm.id) writePref(tabsKey(cm.id), JSON.stringify(st));
 }
-function isCollapsed(c) {
-  const v = collapsedMap()[c.id];
-  return typeof v === 'boolean' ? v : c.status === 'resolved';
+const activeTab = () => tabsState().active;
+const activeComment = () => {
+  const a = activeTab();
+  return a ? cm.data?.comments?.find((c) => c.id === a) ?? null : null;
+};
+function rememberScroll() {
+  const listEl = $('#cm-list');
+  if (listEl) cm.scroll[activeTab() ?? ''] = listEl.scrollTop;
 }
-function setCollapsed(cids, value) {
-  const m = collapsedMap();
-  for (const cid of cids) m[cid] = value;
-  saveCollapsed();
+
+/** Pindah tab: cid = buka/aktifkan percakapan itu, null = tab Daftar. Posisi gulir tiap tab diingat. */
+function selectTab(cid) {
+  rememberScroll();
+  setTabs(openTab(tabsState(), cid));
+  cm.editing = null;
   cm.lastHtml = ''; renderComments();
+  restoreTabScroll();
+  if (cid && isMobile()) setSheet('cm');
+  if (cid && !isMobile()) $('#cm-text')?.focus({ preventScroll: true }); // di HP jangan memunculkan keyboard
 }
+function closeCommentTab(cid) {
+  delete cm.scroll[cid];
+  applyTabs(closeTab(tabsState(), cid));
+}
+/** Terapkan keadaan tab hasil menutup tab (satu/lain/semua) lalu render ulang. */
+function applyTabs(st) {
+  rememberScroll();
+  for (const k of Object.keys(cm.scroll)) if (k && !st.tabs.includes(k)) delete cm.scroll[k];
+  setTabs(st);
+  cm.lastHtml = ''; renderComments();
+  restoreTabScroll();
+}
+/** Tab yang pernah dilihat kembali ke posisinya; percakapan yang baru dibuka langsung ke pesan terakhir. */
+function restoreTabScroll() {
+  const listEl = $('#cm-list');
+  if (!listEl) return;
+  const key = activeTab() ?? '';
+  const y = cm.scroll[key];
+  listEl.scrollTop = typeof y === 'number' ? y : key ? listEl.scrollHeight : 0;
+  updateLatestBtn();
+}
+
+/** Kotak tulis mengikuti tab: di tab percakapan = balas komentar itu, di Daftar = komentar baru. */
+function applyReplyTarget() {
+  const cid = EDIT ? activeTab() : null;
+  if (cm.replyTo === cid) return;
+  cm.replyTo = cid;
+  if (!$('#cm-text')) return;
+  $('#cm-page-field').hidden = !!cid;
+  $('#cm-send').textContent = cid ? t('reply') : t('send');
+  $('#cm-text').placeholder = cid ? t('replyPlaceholder', { id: cid }) : t('cmPlaceholder');
+}
+
+function tabTitle(c) {
+  const state = c.waitingFor ? WAIT[c.waitingFor][1] : c.status === 'resolved' ? t('resolved') : '';
+  return `${c.id} · ${snippet(markdownToPlain(c.text || ''), 120)}${state ? ` (${state})` : ''}`;
+}
+function tabMark(st, c) {
+  return isWorking(c) ? `<i class="cm-tab-dot working" title="${t('working')}"></i>`
+    : isUnread(st, c) ? `<i class="cm-tab-dot new" title="${t('cmNewMessage')}"></i>`
+    : c.waitingFor === 'user' ? `<i class="cm-tab-dot user" title="${t('waitingYou')}"></i>`
+    : c.status === 'resolved' ? '<span class="cm-tab-ok" aria-hidden="true">✓</span>' : '';
+}
+
+// ---------- Dropdown tab: muncul bila tab terbuka banyak / bar tab meluber ----------
+const TAB_MENU_MIN = 4; // jumlah tab percakapan mulai tombol dropdown selalu tampil
+function tabMenuHtml(st, comments) {
+  const byCid = new Map(comments.map((c) => [c.id, c]));
+  const unread = st.tabs.filter((cid) => byCid.get(cid) && isUnread(st, byCid.get(cid))).length;
+  const items = st.tabs.map((cid) => {
+    const c = byCid.get(cid);
+    if (!c) return '';
+    const on = st.active === cid;
+    return `<div class="cm-menu-row${on ? ' on' : ''}${c.status === 'resolved' ? ' resolved' : ''}"><button type="button" role="menuitemradio" aria-checked="${on}" class="cm-menu-item" data-act="cm-tab" data-cid="${esc(cid)}" title="${esc(tabTitle(c))}">${tabMark(st, c) || '<i class="cm-tab-dot none"></i>'}<code>${esc(cid)}</code><span class="cm-tab-t">${esc(snippet(markdownToPlain(c.text || ''), 60) || t('imageOnly'))}</span><span class="cm-page">${esc(c.page)}</span></button><button type="button" class="cm-tab-x" data-act="cm-tab-close" data-cid="${esc(cid)}" title="${t('closeTab')}" aria-label="${t('closeTabNamed', { id: esc(cid) })}">✕</button></div>`;
+  }).join('');
+  return {
+    unread,
+    html: `<div class="cm-menu-head">${t('cmTabsOpen', { n: st.tabs.length })}</div>
+      <button type="button" role="menuitemradio" aria-checked="${!st.active}" class="cm-menu-item cm-menu-list${st.active ? '' : ' on'}" data-act="cm-tab" data-cid="">${ICON.list}<span>${t('cmTabList')}</span></button>
+      ${items}
+      <div class="cm-menu-sep" role="separator"></div>
+      ${st.active ? `<button type="button" role="menuitem" class="cm-menu-item cm-menu-cmd" data-act="cm-tab-close-others">${t('cmCloseOtherTabs')}</button>` : ''}
+      <button type="button" role="menuitem" class="cm-menu-item cm-menu-cmd" data-act="cm-tab-close-all">${t('cmCloseAllTabs')}</button>`,
+  };
+}
+/** Tombol dropdown & isi menu mengikuti tab; dipanggil tiap render dan saat ukuran berubah. */
+function updateTabMenu() {
+  const bar = $('#cm-tabbar');
+  const more = $('#cm-tab-more');
+  const menu = $('#cm-tab-menu');
+  if (!bar || !more || !menu) return;
+  const st = tabsState();
+  const d = cm.data;
+  const tabsEl = $('#cm-tabs');
+  const overflow = tabsEl.scrollWidth > tabsEl.clientWidth + 1;
+  const show = !bar.hidden && !!d?.comments && (st.tabs.length >= TAB_MENU_MIN || overflow);
+  more.hidden = !show;
+  if (!show) { toggleTabMenu(false); return; }
+  const { html, unread } = tabMenuHtml(st, d.comments);
+  const btn = `<span>${st.tabs.length}</span>${ICON.chev}${unread ? '<i class="cm-tab-dot new"></i>' : ''}`;
+  if (more.innerHTML !== btn) more.innerHTML = btn;
+  more.title = unread ? `${t('cmTabMenu')} · ${t('cmNewMessage')}` : t('cmTabMenu');
+  if (!menu.hidden && menu.dataset.html !== html) {
+    const focused = document.activeElement?.closest?.('#cm-tab-menu') ? document.activeElement.dataset.cid ?? document.activeElement.dataset.act : null;
+    menu.innerHTML = html; menu.dataset.html = html;
+    if (focused != null) menu.querySelector(`[data-cid="${CSS.escape(focused)}"], [data-act="${CSS.escape(focused)}"]`)?.focus();
+  }
+}
+function toggleTabMenu(open) {
+  const menu = $('#cm-tab-menu');
+  const more = $('#cm-tab-more');
+  if (!menu || !more) return;
+  const next = open ?? menu.hidden;
+  if (next === !menu.hidden) return;
+  menu.hidden = !next;
+  more.setAttribute('aria-expanded', String(next));
+  if (next) {
+    menu.dataset.html = '';
+    updateTabMenu();
+    (menu.querySelector('.cm-menu-item.on') ?? menu.querySelector('.cm-menu-item'))?.focus();
+  }
+}
+// ---------- Menu ⋮ di kartu komentar (tab Daftar): kerjakan, buka, edit, selesai, hapus ----------
+/** Isi menu mengikuti aturan tombol di percakapan: edit/hapus hanya sebelum dikerjakan agent. */
+function cardMenuHtml(c) {
+  const working = isWorking(c);
+  const changeable = c.editable && !working;
+  const agent = c.status === 'open' && c.waitingFor === 'agent' ? pickedAgent() : null;
+  const item = (act, label, icon = '', extra = '') => `<button type="button" role="menuitem" class="cm-menu-item${extra}" data-act="${act}" data-cid="${esc(c.id)}">${icon ? `<span class="cm-menu-ic">${icon}</span>` : '<span class="cm-menu-ic"></span>'}<span>${label}</span></button>`;
+  return [
+    agent ? `<button type="button" role="menuitem" class="cm-menu-item" data-act="agent-run-one" data-cid="${esc(c.id)}" title="${t('workOnOneTitle', { agent: esc(agent.name) })}" ${ag.state?.running ? 'disabled' : ''}><span class="cm-menu-ic">${ICON.spark}</span><span>${t('workOnIt')}</span><small>${esc(agent.name)}</small></button>` : '',
+    item('cm-open', t('cmOpenInTab'), ICON.ext),
+    changeable ? item('cm-card-edit', t('editComment'), ICON.pencil) : '',
+    c.status === 'open' ? item('cm-resolve', t('resolve'), '✓') : item('cm-reopen', t('reopen'), ICON.undo),
+    changeable ? `<div class="cm-menu-sep" role="separator"></div>${item('cm-delete', t('deleteComment'), ICON.trash, ' danger')}` : '',
+  ].join('');
+}
+function closeCardMenu() {
+  const menu = $('#cm-card-menu');
+  if (!cm.cardMenu) return;
+  const cid = cm.cardMenu;
+  cm.cardMenu = null;
+  if (menu) { menu.hidden = true; menu.innerHTML = ''; }
+  $(`#cm-list .cm-kebab[data-cid="${CSS.escape(cid)}"]`)?.setAttribute('aria-expanded', 'false');
+}
+function toggleCardMenu(cid) {
+  if (cm.cardMenu === cid) return closeCardMenu();
+  closeCardMenu();
+  toggleTabMenu(false);
+  const c = cm.data?.comments?.find((x) => x.id === cid);
+  const menu = $('#cm-card-menu');
+  const btn = $(`#cm-list .cm-kebab[data-cid="${CSS.escape(cid)}"]`);
+  if (!c || !menu || !btn) return;
+  cm.cardMenu = cid;
+  menu.innerHTML = cardMenuHtml(c);
+  menu.setAttribute('aria-label', t('cmActionsFor', { id: cid }));
+  menu.hidden = false;
+  placeCardMenu(btn);
+  menu.querySelector('.cm-menu-item:not([disabled])')?.focus();
+}
+/** Setelah daftar dirender ulang: menu tetap terbuka bila komentarnya masih tampil (isi diperbarui). */
+function refreshCardMenu() {
+  const cid = cm.cardMenu;
+  if (!cid) return;
+  const c = cm.data?.comments?.find((x) => x.id === cid);
+  const btn = $(`#cm-list .cm-kebab[data-cid="${CSS.escape(cid)}"]`);
+  const menu = $('#cm-card-menu');
+  if (!c || !btn || !menu) return closeCardMenu();
+  const html = cardMenuHtml(c);
+  if (menu.innerHTML !== html) {
+    const act = document.activeElement?.closest?.('#cm-card-menu') ? document.activeElement.dataset.act : null;
+    menu.innerHTML = html;
+    if (act) menu.querySelector(`[data-act="${CSS.escape(act)}"]`)?.focus();
+  }
+  placeCardMenu(btn);
+}
+function placeCardMenu(btn) {
+  const menu = $('#cm-card-menu');
+  btn.setAttribute('aria-expanded', 'true');
+  // Rapat kanan dengan tombol ⋮, di bawahnya; naik ke atas bila tidak muat di area daftar.
+  const wrap = menu.parentElement.getBoundingClientRect();
+  const b = btn.getBoundingClientRect();
+  const below = b.bottom - wrap.top + 4;
+  const up = below + menu.offsetHeight > wrap.height && b.top - wrap.top - 4 >= menu.offsetHeight;
+  menu.style.top = `${up ? b.top - wrap.top - 4 - menu.offsetHeight : below}px`;
+  menu.style.right = `${Math.max(0, wrap.right - b.right)}px`;
+}
+// Daftar digulir: menu ikut tombolnya; ditutup bila tombolnya keluar dari area daftar.
+document.addEventListener('scroll', (e) => {
+  if (e.target.id !== 'cm-list' || !cm.cardMenu) return;
+  const btn = $(`#cm-list .cm-kebab[data-cid="${CSS.escape(cm.cardMenu)}"]`);
+  const a = btn?.getBoundingClientRect();
+  const b = e.target.getBoundingClientRect();
+  if (!btn || a.bottom < b.top || a.top > b.bottom) closeCardMenu(); else placeCardMenu(btn);
+}, true);
+
+// Tutup menu: klik di luar, Esc; panah atas/bawah berpindah item.
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest?.('#cm-tab-menu, #cm-tab-more')) toggleTabMenu(false);
+  if (!e.target.closest?.('#cm-card-menu, .cm-kebab')) closeCardMenu();
+}, true);
+document.addEventListener('keydown', (e) => {
+  const menu = e.target.closest?.('#cm-tab-menu, #cm-card-menu');
+  if (!menu || menu.hidden) return;
+  if (e.key === 'Escape' || e.key === 'Tab') {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
+    if (menu.id === 'cm-tab-menu') { toggleTabMenu(false); $('#cm-tab-more')?.focus(); return; }
+    const cid = cm.cardMenu;
+    closeCardMenu();
+    $(`#cm-list .cm-kebab[data-cid="${CSS.escape(cid ?? '')}"]`)?.focus();
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
+  const all = $$('.cm-menu-item:not([disabled])', menu);
+  const i = all.indexOf(e.target);
+  const j = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length;
+  all[j]?.focus();
+});
+window.addEventListener('resize', () => updateTabMenu());
+
+function tabsHtml(st, comments) {
+  if (!st.tabs.length) return '';
+  const byCid = new Map(comments.map((c) => [c.id, c]));
+  const listTab = `<button type="button" role="tab" class="cm-tab cm-tab-list" data-act="cm-tab" data-cid="" aria-selected="${!st.active}" tabindex="${st.active ? -1 : 0}">${ICON.list}<span>${t('cmTabList')}</span></button>`;
+  return listTab + st.tabs.map((cid) => {
+    const c = byCid.get(cid);
+    if (!c) return '';
+    const on = st.active === cid;
+    const mark = tabMark(st, c);
+    return `<span class="cm-tab-wrap${on ? ' on' : ''}${c.status === 'resolved' ? ' resolved' : ''}"><button type="button" role="tab" class="cm-tab" data-act="cm-tab" data-cid="${esc(cid)}" aria-selected="${on}" tabindex="${on ? 0 : -1}" title="${esc(tabTitle(c))}">${mark}<code>${esc(cid)}</code><span class="cm-tab-t">${esc(snippet(markdownToPlain(c.text || ''), 24) || t('imageOnly'))}</span></button><button type="button" class="cm-tab-x" data-act="cm-tab-close" data-cid="${esc(cid)}" title="${t('closeTab')}" aria-label="${t('closeTabNamed', { id: esc(cid) })}">✕</button></span>`;
+  }).join('');
+}
+// Roda mouse menggulir bar tab ke samping (scrollbar-nya disembunyikan).
+document.addEventListener('wheel', (e) => {
+  const bar = e.target.closest?.('#cm-tabs');
+  if (!bar || bar.scrollWidth <= bar.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  bar.scrollLeft += e.deltaY;
+}, { passive: false });
+// Klik tengah / Delete menutup tab; panah kiri/kanan, Home/End berpindah tab (pola tablist).
+document.addEventListener('auxclick', (e) => {
+  const b = e.button === 1 && e.target.closest?.('#cm-tabs .cm-tab[data-cid]');
+  if (b?.dataset.cid) { e.preventDefault(); closeCommentTab(b.dataset.cid); }
+});
+document.addEventListener('keydown', (e) => {
+  const b = e.target.closest?.('#cm-tabs .cm-tab');
+  if (!b || !['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Delete'].includes(e.key)) return;
+  e.preventDefault();
+  if (e.key === 'Delete') {
+    if (b.dataset.cid) closeCommentTab(b.dataset.cid);
+  } else {
+    const all = $$('#cm-tabs .cm-tab');
+    const i = all.indexOf(b);
+    const j = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + all.length) % all.length;
+    selectTab(all[j].dataset.cid || null);
+  }
+  $('#cm-tabs .cm-tab[aria-selected="true"]')?.focus();
+});
+
 const visibleComments = () => (cm.data?.comments ?? []).filter((c) => cm.filter === 'all' || c.status === cm.filter);
-function toggleCollapseAll() {
-  const list = visibleComments();
-  setCollapsed(list.map((c) => c.id), !list.every(isCollapsed));
-}
 
 /** Komentar yang sedang dikerjakan agent: id-nya, atau semua yang menunggu agent bila run tanpa commentIds. */
 function isWorking(c) {
@@ -1697,7 +1955,7 @@ function collapsedSummary(c) {
   const n = c.replies.length;
   const last = c.replies[n - 1];
   const lastText = last ? (last.options ? `❓ ${last.text}` : last.answerTo ? `${t('chose')} ${(last.choices ?? []).join(', ')}` : last.text || t('imageOnly')) : '';
-  return `<button type="button" class="cm-summary" data-act="cm-toggle" data-cid="${esc(c.id)}" title="${t('showThread')}">
+  return `<button type="button" class="cm-summary" data-act="cm-open" data-cid="${esc(c.id)}" title="${t('showThread')}">
       <span class="cm-sum-n">${n ? t('replyCount', { n }) : t('noReplies')}</span>
       ${last ? `<span class="cm-sum-last"><b>${esc(last.author)}:</b> ${esc(snippet(lastText))}</span>` : ''}
       <span class="cm-sum-more">${t('show')}</span>
@@ -1722,16 +1980,17 @@ function proposalChipHtml(c) {
   return '';
 }
 
-function commentHtml(c) {
-  const collapsed = isCollapsed(c);
+/** Komentar sebagai kartu ringkas (tab Daftar, collapsed = true) atau percakapan lengkap (tab komentar). */
+function commentHtml(c, collapsed) {
   const working = isWorking(c);
   const wait = c.waitingFor ? WAIT[c.waitingFor] : null;
-  const head = `<header data-act="cm-toggle" data-cid="${esc(c.id)}" title="${collapsed ? t('expandThread') : t('collapseThread')}">
-      <span class="cm-chev" aria-hidden="true">▸</span><code>${esc(c.id)}</code><span class="cm-page">${esc(c.page)}</span>
+  const opened = collapsed && tabsState().tabs.includes(c.id);
+  const head = `<header${collapsed ? ` data-act="cm-open" data-cid="${esc(c.id)}" title="${t('showThread')}"` : ''}>
+      ${collapsed ? '<span class="cm-chev" aria-hidden="true">▸</span>' : ''}<code>${esc(c.id)}</code><span class="cm-page">${esc(c.page)}</span>
       ${working ? `<span class="cm-working"><i></i>${t('working')}</span>` : ''}
       ${wait ? `<span class="cm-wait ${wait[0]}">${wait[1]}</span>` : ''}
-      <span class="cm-meta">${esc(c.author)} · ${fmtTime(c.createdAt)}</span></header>`;
-  const cls = `cm ${c.status}${collapsed ? ' collapsed' : ''}${working ? ' working' : ''}${cm.replyTo === c.id ? ' replying' : ''}${c.waitingFor === 'user' ? ' needs-you' : ''}`;
+      <span class="cm-meta">${esc(c.author)} · ${fmtTime(c.createdAt)}</span>${collapsed && EDIT ? `<button type="button" class="icon-btn cm-kebab" data-act="cm-card-menu" data-cid="${esc(c.id)}" aria-haspopup="menu" aria-expanded="false" title="${t('cmActions')}" aria-label="${t('cmActionsFor', { id: esc(c.id) })}">${ICON.dots}</button>` : ''}</header>`;
+  const cls = `cm ${c.status}${collapsed ? ' collapsed' : ' thread'}${opened ? ' opened' : ''}${working ? ' working' : ''}${c.waitingFor === 'user' ? ' needs-you' : ''}`;
   if (collapsed) {
     return `<article class="${cls}" data-cid="${esc(c.id)}">${head}
       ${c.text ? `<p class="cm-text cm-clamp">${esc(markdownToPlain(c.text))}</p>` : ''}
@@ -1743,7 +2002,6 @@ function commentHtml(c) {
   const editing = changeable && cm.editing === c.id;
   const actions = EDIT && !editing ? `<div class="cm-actions">
       ${c.waitingFor === 'agent' && pickedAgent() ? `<button type="button" class="btn sm ghost agent-one" data-act="agent-run-one" data-cid="${esc(c.id)}" title="${t('workOnOneTitle', { agent: esc(pickedAgent().name) })}" ${ag.state?.running ? 'disabled' : ''}>${ICON.spark}${t('workOnIt')}</button>` : ''}
-      <button type="button" class="btn sm ghost" data-act="cm-reply" data-cid="${esc(c.id)}">${t('reply')}</button>
       ${c.status === 'open'
         ? `<button type="button" class="btn sm ghost" data-act="cm-resolve" data-cid="${esc(c.id)}">✓ ${t('resolve')}</button>`
         : `<button type="button" class="btn sm ghost" data-act="cm-reopen" data-cid="${esc(c.id)}">${t('reopen')}</button>`}
@@ -1811,41 +2069,75 @@ function renderComments() {
   if (!listEl) return;
   for (const b of $$('#cm-filter button')) b.setAttribute('aria-pressed', String(b.dataset.f === cm.filter));
   const d = cm.data;
+  const ok = d && !d.error;
+  let st = tabsState();
+  if (ok) {
+    st = pruneTabs(st, new Set(d.comments.map((c) => c.id))); // komentar yang dihapus: tabnya ikut tertutup
+    st = markSeen(st, d.comments);
+    setTabs(st);
+  }
+  applyReplyTarget();
+  const tabsEl = $('#cm-tabs');
+  const tabBar = $('#cm-tabbar');
+  if (tabsEl && tabBar) {
+    const th = ok ? tabsHtml(st, d.comments) : '';
+    if (th !== cm.lastTabs) {
+      tabsEl.innerHTML = th; cm.lastTabs = th;
+      // tab aktif selalu terlihat bila bar tab perlu digulir ke samping
+      const on = tabsEl.querySelector('.cm-tab-wrap.on, .cm-tab-list[aria-selected="true"]');
+      if (on && (on.offsetLeft < tabsEl.scrollLeft || on.offsetLeft + on.offsetWidth > tabsEl.scrollLeft + tabsEl.clientWidth)) tabsEl.scrollLeft = on.offsetLeft - 8;
+    }
+    tabBar.hidden = !th;
+    updateTabMenu();
+  }
+  const thread = ok ? activeComment() : null;
+  listEl.classList.toggle('in-thread', !!thread);
   let html;
+  let listed = [];
   if (!d) html = `<p class="muted cm-empty">${t('loading')}</p>`;
   else if (d.error) html = `<div class="callout err">${esc(d.error)}</div>`;
+  else if (thread) html = commentHtml(thread, false);
   else {
     // Yang menunggu Anda di atas, lalu terbaru lebih dulu.
     const rank = (c) => (c.waitingFor === 'user' ? 0 : c.status === 'open' ? 1 : 2);
-    const items = d.comments
-      .filter((c) => cm.filter === 'all' || c.status === cm.filter)
+    const items = visibleComments()
       .map((c, i) => [c, i])
       .sort(([a, ia], [b, ib]) => rank(a) - rank(b) || ib - ia)
       .map(([c]) => c);
-    html = items.length ? items.map(commentHtml).join('')
+    // Tidak semua ditampilkan sekaligus: LIST_PAGE kartu pertama, sisanya lewat "Tampilkan lagi".
+    const { shown, more, next } = pageOf(items, cm.limit);
+    listed = shown;
+    html = items.length ? shown.map((c) => commentHtml(c, true)).join('') + (more ? `<div class="cm-more-row">
+        <span class="muted">${t('cmShownOf', { shown: shown.length, total: items.length })}</span>
+        <button type="button" class="btn sm" data-act="cm-more" id="cm-more">${t('cmShowMore', { n: next })}</button>
+      </div>` : '')
       : `<p class="muted cm-empty">${cm.filter === 'open' ? (d.counts.resolved ? t('cmAllResolved') : t('cmNone')) : t('cmNoComments')}</p>`;
   }
   $('#cm-count').innerHTML = d && !d.error
     ? `${t('openShort', { n: d.counts.open })}${d.counts.waitingUser ? ` · <b class="cm-count-wait">${t('waitingYouShort', { n: d.counts.waitingUser })}</b>` : ''} · ${t('resolvedShort', { n: d.counts.resolved })}`
     : '';
-  const allBtn = $('#cm-collapse-all');
-  if (allBtn) {
-    const vis = d && !d.error ? visibleComments() : [];
-    const allCollapsed = vis.length > 0 && vis.every(isCollapsed);
-    allBtn.hidden = vis.length < 2;
-    allBtn.textContent = allCollapsed ? `▾ ${t('expandAll')}` : `▸ ${t('collapseAll')}`;
-    allBtn.title = allCollapsed ? t('expandAllTitle') : t('collapseAllTitle');
-  }
   sendPins();
   if (html !== cm.lastHtml) {
     const st = saveQForms();
     listEl.innerHTML = html;
     cm.lastHtml = html;
     restoreQForms(st);
+    refreshCardMenu(); // tombol ⋮-nya ikut dirender ulang
   }
-  trackLatest(d && !d.error ? d.comments.filter((c) => cm.filter === 'all' || c.status === cm.filter) : []);
+  trackLatest(!ok ? [] : thread ? [thread] : listed);
   if (ui.panelHidden) applyPanel(); // perbarui badge jumlah komentar di tombol panel
   updateFabs(); // badge tombol komentar mengambang (mobile)
+}
+
+/** Tambah LIST_PAGE kartu; fokus pindah ke kartu pertama yang baru tampil (keyboard/pembaca layar). */
+function showMoreComments() {
+  const before = $$('#cm-list article.cm').length;
+  cm.limit = Math.max(cm.limit, before) + LIST_PAGE;
+  renderComments();
+  const first = $$('#cm-list article.cm')[before];
+  const head = first?.querySelector('header[data-act]');
+  if (head) { head.setAttribute('tabindex', '-1'); head.focus({ preventScroll: true }); }
+  first?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 // ---------- Tombol "Terbaru": gulir daftar komentar ke pesan (komentar/balasan) paling baru ----------
@@ -1860,9 +2152,10 @@ function trackLatest(items) {
   }
   const key = best ? `${best.cid}/${best.rid ?? ''}` : null;
   // Pesan baru masuk (bukan muat awal / ganti prototype / ganti filter) → tandai tombol.
-  if (key && cm.latest?.key && key !== cm.latest.key && cm.latest.for === cm.id && cm.latest.filter === cm.filter && best.at > cm.latest.at) cm.latestNew = true;
-  if (!key || cm.latest?.for !== cm.id) cm.latestNew = false;
-  cm.latest = best ? { ...best, key, for: cm.id, filter: cm.filter } : null;
+  const view = `${cm.filter}|${activeTab() ?? ''}`; // filter tab Daftar, atau tab percakapan
+  if (key && cm.latest?.key && key !== cm.latest.key && cm.latest.for === cm.id && cm.latest.view === view && best.at > cm.latest.at) cm.latestNew = true;
+  if (!key || cm.latest?.for !== cm.id || cm.latest?.view !== view) cm.latestNew = false;
+  cm.latest = best ? { ...best, key, for: cm.id, view } : null;
   updateLatestBtn();
 }
 
@@ -1893,8 +2186,6 @@ function updateLatestBtn() {
 
 function scrollToLatest(smooth = true) {
   const l = cm.latest;
-  const c = l && cm.data?.comments?.find((x) => x.id === l.cid);
-  if (c && isCollapsed(c)) setCollapsed([c.id], false); // bentangkan agar pesannya terlihat
   const el = latestEl();
   const list = $('#cm-list');
   if (!el || !list) return;
@@ -1913,19 +2204,6 @@ function scrollToLatest(smooth = true) {
 document.addEventListener('scroll', (e) => { if (e.target.id === 'cm-list') updateLatestBtn(); }, true);
 window.addEventListener('resize', () => updateLatestBtn());
 
-function startReply(cid) {
-  cm.replyTo = cid;
-  const box = $('#cm-replying');
-  if (!box) return;
-  box.hidden = !cid;
-  box.querySelector('span').textContent = cid ? t('replyingTo', { id: cid }) : '';
-  $('#cm-page-field').hidden = !!cid;
-  $('#cm-send').textContent = cid ? t('reply') : t('send');
-  $('#cm-text').placeholder = cid ? t('replyPlaceholder', { id: cid }) : t('cmPlaceholder');
-  cm.lastHtml = ''; renderComments();
-  $('#cm-text').focus();
-}
-
 async function commentAction(kind, cid) {
   const id = cm.id;
   if (!id || !cid) return;
@@ -1935,7 +2213,6 @@ async function commentAction(kind, cid) {
       const yes = await confirmDialog({ title: t('deleteCommentTitle', { id: cid }), body: t('deleteCommentBody'), ok: t('delete') });
       if (!yes) return;
       await api('DELETE', base);
-      if (cm.replyTo === cid) startReply(null);
       if (cm.editing === cid) cm.editing = null;
       toast(t('deletedToast', { id: cid }));
     } else {
@@ -2054,13 +2331,14 @@ document.addEventListener('submit', async (e) => {
   try {
     if (cm.replyTo) {
       await api('POST', `/api/prototypes/${enc(id)}/comments/${enc(cm.replyTo)}/replies`, { text, ...extra });
-      startReply(null);
     } else {
       const page = $('#cm-page').value.trim() || '/';
       cm.pages[id] = page;
-      await api('POST', `/api/prototypes/${enc(id)}/comments`, { text, page, ...(cm.anchor ? { anchor: cm.anchor } : {}), ...extra });
+      const c = await api('POST', `/api/prototypes/${enc(id)}/comments`, { text, page, ...(cm.anchor ? { anchor: cm.anchor } : {}), ...extra });
       setAnchor(null);
       if (cm.filter === 'resolved') { cm.filter = 'open'; writePref('prototyper:cm-filter', 'open'); }
+      // Komentar baru langsung dibuka di tabnya sendiri.
+      if (c?.id && cm.id === id) { rememberScroll(); setTabs(openTab(tabsState(), c.id)); }
     }
     $('#cm-text').value = '';
     clearFiles();
@@ -2172,13 +2450,14 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     $('#cm-form').requestSubmit();
   }
-  if (e.target.id === 'cm-text' && e.key === 'Escape' && cm.replyTo) { e.stopPropagation(); startReply(null); }
 });
 document.addEventListener('click', (e) => {
   const b = e.target.closest('#cm-filter button[data-f]');
   if (!b) return;
   cm.filter = b.dataset.f;
+  cm.limit = LIST_PAGE; // filter lain = mulai lagi dari halaman pertama
   writePref('prototyper:cm-filter', cm.filter);
+  if (activeTab()) return selectTab(null); // filter berlaku di tab Daftar
   renderComments();
 });
 
@@ -2569,7 +2848,7 @@ function setAnchor(anchor, page) {
   box.querySelector('.cm-anchor-t').textContent = anchor ? anchorLabel(anchor) : '';
   box.title = anchor ? anchor.selector : '';
   if (!anchor) { sendEmbed('prototyper:clear'); return; }
-  if (cm.replyTo) startReply(null);
+  if (activeTab()) selectTab(null); // elemen terpilih = komentar baru, ditulis dari tab Daftar
   if (page) { $('#cm-page').value = page; }
   if (isMobile()) setSheet('cm');
   $('#cm-text').focus();
@@ -2603,13 +2882,12 @@ function focusAnchor(cid) {
   sendEmbed('prototyper:focus', { selector: c.anchor.selector });
 }
 
+/** Pin di pratinjau diklik: buka percakapannya di tab. */
 function focusComment(cid) {
-  const c = cm.data?.comments?.find((x) => x.id === cid);
-  if (c && cm.filter !== 'all' && c.status !== cm.filter) { cm.filter = 'all'; renderComments(); }
+  if (!cm.data?.comments?.some((x) => x.id === cid)) return;
+  selectTab(cid);
   const el = $(`#cm-list article[data-cid="${CSS.escape(cid)}"]`);
-  if (!el) return;
-  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
 }
 
 window.addEventListener('message', (e) => {
@@ -3471,7 +3749,7 @@ $('#ds-dir-browse').addEventListener('click', async (e) => {
 });
 
 // ---------- Dialog buat prototype baru ----------
-const nw = { template: 'static', workspace: '', dsWorkspace: '', apiWorkspace: '' };
+const nw = { template: 'static', workspace: '', dsWorkspace: '', apiWorkspace: '', tags: [] };
 /** Folder induk default untuk template terpilih: desain sistem dan API Spec dipisah dari prototype. */
 const nwParent = () => (nw.template === 'design-system' ? nw.dsWorkspace || nw.workspace
   : nw.template === 'api-spec' ? nw.apiWorkspace || nw.workspace
@@ -3482,6 +3760,8 @@ function openNew(template = 'static') {
   $('#new-form').reset();
   $('#new-err').hidden = true;
   nw.parent = null;
+  nw.tags = [];
+  renderNewTags();
   fillNewDs();
   fillNewSpec();
   setTemplate(template);
@@ -3544,7 +3824,11 @@ $('#new-form').addEventListener('submit', async (e) => {
   const body = { id, template: nw.template };
   const name = $('#new-name').value.trim();
   const dir = $('#new-dir').value.trim();
+  const description = $('#new-desc').value.trim();
+  commitNewTag(); // teks tag yang belum ditambahkan ikut tersimpan
   if (name) body.name = name;
+  if (description) body.description = description;
+  if (nw.tags.length) body.tags = nw.tags;
   if (dir) body.dir = dir;
   if (nw.template.startsWith('vite')) body.install = $('#new-install').checked;
   const dsId = $('#new-ds').value;
@@ -3575,6 +3859,47 @@ $('#new-form').addEventListener('submit', async (e) => {
   }
 });
 $$('#dlg-new [data-close]').forEach((b) => b.addEventListener('click', () => $('#dlg-new').close()));
+
+// ---------- Input tag di dialog Baru: Tab/Enter/koma menambah tag, Backspace menghapus yang terakhir ----------
+function renderNewTags() {
+  $('#new-tag-chips').innerHTML = nw.tags.map((tag, i) => `<span class="tag tag-chip">#${esc(tag)}<button type="button" data-rm-tag="${i}" title="${t('removeTag', { tag: esc(tag) })}" aria-label="${t('removeTag', { tag: esc(tag) })}">✕</button></span>`).join('');
+  $('#new-tag-input').placeholder = nw.tags.length ? '' : t('newTagsPlaceholder');
+  $('#new-tag-list').innerHTML = tagSuggestions(list, nw.tags).map((tag) => `<option value="${esc(tag)}"></option>`).join('');
+}
+/** Tambahkan isi kotak input sebagai tag; true bila ada teks yang diproses. */
+function commitNewTag() {
+  const input = $('#new-tag-input');
+  const raw = input.value;
+  if (!raw.trim()) return false;
+  nw.tags = addTags(nw.tags, raw);
+  input.value = '';
+  renderNewTags();
+  return true;
+}
+$('#new-tag-input').addEventListener('keydown', (e) => {
+  const input = e.currentTarget;
+  // Tab dengan kotak kosong = pindah ke kolom berikutnya seperti biasa.
+  if ((e.key === 'Tab' && !e.shiftKey) || e.key === 'Enter' || e.key === ',') {
+    if (commitNewTag()) e.preventDefault();
+    else if (e.key === ',') e.preventDefault();
+    return;
+  }
+  if (e.key === 'Backspace' && !input.value && nw.tags.length) {
+    e.preventDefault();
+    nw.tags = nw.tags.slice(0, -1);
+    renderNewTags();
+  }
+});
+// Tempel "a, b, c" → langsung jadi beberapa tag.
+$('#new-tag-input').addEventListener('input', (e) => { if (e.currentTarget.value.includes(',')) commitNewTag(); });
+$('#new-tags').addEventListener('click', (e) => {
+  const rm = e.target.closest('[data-rm-tag]');
+  if (rm) {
+    nw.tags = nw.tags.filter((_, i) => i !== Number(rm.dataset.rmTag));
+    renderNewTags();
+  }
+  $('#new-tag-input').focus();
+});
 
 // ---------- Palet perintah ----------
 let cmdItems = [];

@@ -151,6 +151,19 @@
           <input id="new-name" class="plain" placeholder="Kasir Grosir" autocomplete="off" data-i18n-placeholder="newNamePlaceholder">
         </label>
       </div>
+      <label class="field">
+        <span><span data-i18n="newDescription">Deskripsi</span> <small class="muted" data-i18n="optional">(opsional)</small></span>
+        <textarea id="new-desc" class="plain" rows="2" maxlength="500" placeholder="Kasir untuk toko grosir: transaksi cepat, stok, dan struk." data-i18n-placeholder="newDescPlaceholder"></textarea>
+      </label>
+      <div class="field">
+        <label for="new-tag-input"><span data-i18n="newTags">Tags</span> <small class="muted" data-i18n="optional">(opsional)</small></label>
+        <div class="tag-input" id="new-tags">
+          <span class="tag-chips" id="new-tag-chips"></span>
+          <input id="new-tag-input" list="new-tag-list" autocomplete="off" spellcheck="false" aria-describedby="new-tags-hint" placeholder="kasir" data-i18n-placeholder="newTagsPlaceholder">
+        </div>
+        <datalist id="new-tag-list"></datalist>
+        <small class="muted field-hint" id="new-tags-hint" data-i18n="newTagsHint">Tab atau Enter untuk menambah tag berikutnya · Backspace menghapus tag terakhir</small>
+      </div>
       <div class="field">
         <span>Template</span>
         <div class="seg seg-wide" id="new-tpl">

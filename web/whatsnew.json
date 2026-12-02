@@ -2,6 +2,32 @@
   "releasesUrl": "https://github.com/egateza/Prototyper/releases",
   "releases": [
     {
+      "version": "0.7.0",
+      "date": "2026-12-02",
+      "title": "Komentar bertab, deskripsi & tags prototype baru, dropdown Carbon",
+      "items": [
+        "**Komentar sebagai tab.** Tab **Daftar** berisi ringkasan satu baris tiap komentar; klik sebuah komentar (atau pin-nya di pratinjau) untuk membukanya di tab sendiri, jadi panel tidak terus memanjang. Kotak tulis membalas komentar di tab yang aktif, komentar baru langsung terbuka di tabnya, dan tab menandai pesan baru dari agent, komentar yang sedang dikerjakan, atau yang menunggu Anda. Tab yang terbuka diingat per prototype.",
+        "Bila tab terbuka banyak, tombol **⌄** di ujung bar tab menampilkan semua tab beserta **Tutup tab lain** dan **Tutup semua tab**.",
+        "Menu **⋮** di tiap kartu komentar: **Kerjakan**, **Buka di tab**, **Edit**, **Selesai**/**Buka lagi**, dan **Hapus**.",
+        "Daftar komentar menampilkan 10 komentar dulu (yang menunggu Anda di atas); tombol **Tampilkan lagi** menambah 10 berikutnya.",
+        "**Deskripsi & tags saat membuat prototype.** Dialog **Baru** punya kolom deskripsi dan tags: ketik tag lalu tekan **Tab** atau **Enter** untuk menambah tag berikutnya, **Backspace** menghapus tag terakhir, dengan saran dari tag yang sudah dipakai. Dari CLI: `prototyper new <id> --description \"…\" --tag kasir --tag mobile`.",
+        "Gaya Carbon: dropdown (termasuk daftar pilihan desain sistem/API Spec yang terbuka), menu agent, menu tab, dan menu ⋮ kini mengikuti pola IBM Carbon; kolom tags seragam dengan kolom lain."
+      ],
+      "translations": {
+        "en": {
+          "title": "Tabbed comments, description & tags for new prototypes, Carbon dropdowns",
+          "items": [
+            "**Comments as tabs.** The **List** tab shows a one-line summary of each comment; click a comment (or its pin in the preview) to open it in its own tab, so the panel no longer keeps growing. The compose box replies to the comment in the active tab, a new comment opens in its own tab right away, and tabs mark new agent messages, comments being worked on, and comments waiting for you. Open tabs are remembered per prototype.",
+            "With many tabs open, the **⌄** button at the end of the tab bar lists every tab, plus **Close other tabs** and **Close all tabs**.",
+            "A **⋮** menu on every comment card: **Work on it**, **Open in tab**, **Edit**, **Resolve**/**Reopen**, and **Delete**.",
+            "The comment list shows 10 comments first (the ones waiting for you on top); **Show more** adds the next 10.",
+            "**Description & tags when creating a prototype.** The **New** dialog has description and tags fields: type a tag and press **Tab** or **Enter** to add the next one, **Backspace** removes the last tag, with suggestions from tags already in use. From the CLI: `prototyper new <id> --description \"…\" --tag pos --tag mobile`.",
+            "Carbon style: dropdowns (including the open list of design system/API Spec options), the agent menu, the tab menu, and the ⋮ menu now follow IBM Carbon patterns; the tags field matches the other fields."
+          ]
+        }
+      }
+    },
+    {
       "version": "0.6.0",
       "date": "2026-12-02",
       "title": "Gaya IBM Carbon & mention project di komentar",

@@ -374,6 +374,7 @@ program
   .option('-d, --dir <folder>', t('optDir'))
   .option('--name <name>', t('optNameDefaultId'))
   .option('--description <text>', t('optDescription'))
+  .option('--tag <tag>', t('optTag'), (v: string, prev: string[] = []) => [...prev, ...v.split(',')])
   .option('--from <file.html>', t('optFrom'))
   .option('--design-system <id>', t('optDesignSystem'))
   .option('--api-spec <id>', t('optApiSpec'))
@@ -388,6 +389,7 @@ program
       '',
       t('helpExamples'),
       '  prototyper new kasir-grosir -t vite-react --start',
+      '  prototyper new kasir --description "Kasir toko sembako" --tag kasir --tag mobile',
       '  prototyper new laporan-stok --from Downloads\\artifact.html',
       '  prototyper new brand-ds -t design-system',
       '  prototyper new laporan-stok --design-system brand-ds',
@@ -398,7 +400,7 @@ program
   .action(
     act(async (ctx, [id], cmd) => {
       const o = cmd.opts<{
-        template: string; dir?: string; name?: string; description?: string; from?: string; install: boolean; start?: boolean;
+        template: string; dir?: string; name?: string; description?: string; tag?: string[]; from?: string; install: boolean; start?: boolean;
         designSystem?: string; apiSpec?: string;
       }>();
       if (!isTemplate(o.template)) throw new AppError('BAD_REQUEST', t('templateMustBe', { choices: TEMPLATES.join(', ') }));
@@ -418,6 +420,7 @@ program
         ...(o.dir ? { dir: o.dir } : {}),
         ...(o.name ? { name: o.name } : {}),
         ...(o.description ? { description: o.description } : {}),
+        ...(o.tag?.length ? { tags: o.tag } : {}),
         ...(html !== undefined ? { html: html.replace(/^﻿/, '') } : {}),
         ...(o.designSystem ? { designSystem: o.designSystem } : {}),
         ...(o.apiSpec ? { apiSpec: o.apiSpec } : {}),

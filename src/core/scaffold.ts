@@ -75,10 +75,34 @@ export function isTemplate(v: unknown): v is TemplateName {
   return typeof v === 'string' && (TEMPLATES as readonly string[]).includes(v);
 }
 
+/** Batas tag per prototype dan panjang satu tag. */
+export const MAX_TAGS = 20;
+export const MAX_TAG_LENGTH = 40;
+
+/**
+ * Rapikan daftar tag: buang spasi di tepi dan awalan "#", spasi di tengah jadi "-",
+ * buang yang kosong/duplikat (tanpa membedakan huruf besar-kecil), potong ke MAX_TAG_LENGTH, maks MAX_TAGS.
+ */
+export function normalizeTags(tags: readonly string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of tags) {
+    const tag = raw.trim().replace(/^#+/, '').trim().replace(/\s+/g, '-').slice(0, MAX_TAG_LENGTH);
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+    if (out.length >= MAX_TAGS) break;
+  }
+  return out;
+}
+
 export interface NewPrototypeOptions {
   id: string;
   name?: string;
   description?: string;
+  /** Tag untuk menyaring/mengelompokkan prototype; dirapikan dengan normalizeTags. */
+  tags?: string[];
   template?: TemplateName;
   /** Folder tujuan persis. Default: `<workspace>/<id>` (desain sistem: `<dsWorkspace>/<id>`). */
   dir?: string;
@@ -305,9 +329,9 @@ export default function App() {
 /** Isi prototyper.json dan file awal untuk sebuah template. */
 export function renderTemplate(
   template: TemplateName,
-  { id, name, description, html, designSystem = false }: { id: string; name: string; description?: string; html?: string; designSystem?: boolean },
+  { id, name, description, tags = [], html, designSystem = false }: { id: string; name: string; description?: string; tags?: string[]; html?: string; designSystem?: boolean },
 ): { manifest: ManifestInput; files: Files } {
-  const head = { $schema: SCHEMA_URL, id, name, ...(description ? { description } : {}) };
+  const head = { $schema: SCHEMA_URL, id, name, ...(description ? { description } : {}), ...(tags.length ? { tags } : {}) };
   if (template === 'design-system') {
     return {
       manifest: { ...head, type: 'static', static: { root: '.', index: 'index.html' }, designSystem: { source: true } },
@@ -370,6 +394,7 @@ export async function createPrototype(registry: Registry, opts: NewPrototypeOpti
     id,
     name,
     ...(opts.description?.trim() ? { description: opts.description.trim() } : {}),
+    tags: normalizeTags(opts.tags ?? []),
     ...(opts.html !== undefined ? { html: opts.html } : {}),
     designSystem: !!dsId,
   });
